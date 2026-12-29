@@ -406,6 +406,11 @@ priv fn conv_counterpart(u: ConvUnit, value: f64, rates: RateTable, default_curr
     if u.kind is ConvKind.Money || u.kind is ConvKind.Crypto {
         let target = if u.label != default_currency { default_currency } else if u.label == "USD" { "EUR" } else { "USD" }
         if conv_match_fiat(std.text.lower(target), rates) is .Some(t) { return .Some(t) }
+        // A locale-selected currency may be outside the live feed's cache yet (offline first boot):
+        // use its reference scale before giving up and falling back to USD/EUR.
+        if locale_currency_static_usd(target) is .Some(usd_per) {
+            return .Some(conv_scale(ConvKind.Money, usd_per, std.text.upper(target)))
+        }
         // Dynamic default currency not loaded yet (offline before first fetch): fall back to USD/EUR.
         return conv_match_fiat(if u.label == "USD" { "eur" } else { "usd" }, rates)
     }
@@ -566,6 +571,7 @@ priv fn conv_money_symbol(code: str) -> str {
         "JPY" => "¥"
         "IDR" => "Rp"
         "BRL" => "R$"
+        "NGN" => "₦"
         _ => ""
     }
 }

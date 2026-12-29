@@ -401,9 +401,12 @@ test "default currency works with a dynamic code and falls back cleanly when off
     assert fx_title("100 pln", t, "PLN") == "$25.00"
     // Unit-colliding default currency resolves to fiat, not volume.
     assert fx_title("10 usd", t, "CUP") == "240.00 CUP"
-    // Before the first fetch (offline), a dynamic default currency falls back to EUR (for USD) or USD.
-    assert fx_title("1 usd", RateTable.offline(), "PLN") == "€0.93"
-    assert fx_title("10 eur", RateTable.offline(), "PLN") == "$10.80"
+    // Before the first fetch (offline), a currency with a reference scale still previews in that
+    // currency; an entirely unknown one falls back to EUR (for USD) or USD.
+    assert fx_title("1 usd", RateTable.offline(), "PLN") == "4.00 PLN"
+    assert fx_title("10 eur", RateTable.offline(), "PLN") == "43.20 PLN"
+    assert fx_title("1 usd", RateTable.offline(), "XYZ") == "€0.93"
+    assert fx_title("10 eur", RateTable.offline(), "XYZ") == "$10.80"
 }
 
 test "decimal power-of-10 conversions avoid f64 rounding drift" {

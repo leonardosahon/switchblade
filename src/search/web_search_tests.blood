@@ -1,0 +1,31 @@
+/// Tests for headless web search eligibility, DuckDuckGo Lite parsing, and wire records.
+namespace switchblade
+
+priv fn wst_html() -> str {
+    "<table><tr><td><a rel=\"nofollow\" href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fblood-lang.org%2F&amp;rut=abc\" class='result-link'>Blood: a stupidly fast language</a></td></tr><tr><td class='result-snippet'>A <b>stupidly</b> fast language &amp; runtime.</td></tr></table>"
+}
+
+test "web query eligibility accepts short factual questions and ignores apps, math and conversions" {
+    assert web_search_query_eligible("what is blood programming language")
+    assert web_search_query_eligible("  Who is Ada Lovelace?  ")
+    assert web_search_query_eligible("how do vaccines work?")
+    assert web_search_query_eligible("what is the capital of Nigeria?")
+    for q in ["safari", "what", "what is x", "24 * 60", "$1 to NGN", "50€ in $", "src/main.blood", "what is a\nline break"] {
+        assert !web_search_query_eligible(q)
+    }
+}
+
+test "DuckDuckGo Lite HTML parses the first result title, snippet and decoded destination URL" {
+    let ans = web_search_parse_html(wst_html()) ?? { assert false; WebAnswer {} }
+    assert ans.title == "Blood: a stupidly fast language"
+    assert ans.snippet == "A stupidly fast language & runtime." && ans.url == "https://blood-lang.org/"
+    assert ans.source == "DuckDuckGo"
+    assert web_search_parse_html("<html><body>no results</body></html>") is .None
+    assert web_search_parse_html("") is .None
+
+    let rec = web_search_encode_ok(ans)
+    let (ok, back) = web_search_parse_record(rec)
+    assert ok && back.title == ans.title && back.snippet == ans.snippet && back.url == ans.url
+    let (bad, empty) = web_search_parse_record("ERR\tUnavailable\n")
+    assert !bad && empty.title.len() == 0 && ans.copy_text() == "A stupidly fast language & runtime."
+}

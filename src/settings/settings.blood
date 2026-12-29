@@ -419,7 +419,7 @@ priv fn settings_snapshot(st: LauncherState) -> SettingsSnapshot {
         link_previews: st.overrides.link_previews,
         clip_in_search: st.overrides.clip_in_search,
         files_in_search: st.overrides.files_in_search,
-        default_currency: st.overrides.default_currency.clone(),
+        default_currency: effective_default_currency(st.overrides, st.rt.locale),
         opencode_url: st.overrides.opencode_url.clone(),
         opencode_url_label: opencode_url_display_label_for(st.overrides.opencode_url, st.live.http.oc.status.endpoint),
         opencode_conn: st.live.http.oc.status.conn,

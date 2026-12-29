@@ -159,6 +159,7 @@ priv fn ctl_row_kind_name(k: DisplayRowKind) -> str {
         DisplayRowKind.Transform => "transform", DisplayRowKind.OpenCodeSession => "opencode_session", DisplayRowKind.Contact => "contact",
         DisplayRowKind.CalendarCreate => "calendar_create",
         DisplayRowKind.PluginInline => "plugin_inline",
+        DisplayRowKind.Web => "web",
     }
 }
 
@@ -606,6 +607,7 @@ priv fn ctl_offline_search_rows(home: str, req: std.json.Value, platform: Platfo
     let rates = rates_decode_cache_tsv(load_rates_cache_tsv(home)).table
     let now_s = now_epoch_s()
     let tz_offset_s = host_tz_offset_s()
+    let user_locale = locale_from_host(host_weather_locale())
     let ctx = RootQueryContext {
         now_s,
         tz_offset_s,
@@ -613,12 +615,15 @@ priv fn ctl_offline_search_rows(home: str, req: std.json.Value, platform: Platfo
         platform,
         limit: ctl_search_limit(req),
         dt_memo: memo,
+        locale: user_locale.clone(),
     }
     let saved_ov = load_override_store(home)
     let ov = OverrideStore.new()
     ov.fallbacks = saved_ov.fallbacks
     ov.fallbacks_set = saved_ov.fallbacks_set
     ov.default_currency = saved_ov.default_currency.clone()
+    ov.default_currency_set = saved_ov.default_currency_set
+    ctx.default_currency = effective_default_currency(ov, user_locale)
     build_root_rows_borrowed(
         CatalogIndex.new(), SearchIndex.from_entries([]), builtin_commands_for(platform), [],
         links, snips.items, [], [], [], [], [], rates, UsageStore.new(), ov, q, SearchScope.Root, ctx,

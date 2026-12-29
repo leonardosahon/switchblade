@@ -126,7 +126,7 @@ priv fn root_row_same(a: DisplayRow, b: DisplayRow) -> bool {
         DisplayRowKind.Contact => a.contact_has_email == b.contact_has_email && a.contact_has_phone == b.contact_has_phone
         DisplayRowKind.Process => a.proc_pid == b.proc_pid && a.proc_port == b.proc_port
         DisplayRowKind.Pane => a.setting_row == b.setting_row && a.url == b.url
-        DisplayRowKind.Calc | DisplayRowKind.Convert | DisplayRowKind.Stock | DisplayRowKind.Color | DisplayRowKind.DateTime => {
+        DisplayRowKind.Calc | DisplayRowKind.Convert | DisplayRowKind.Stock | DisplayRowKind.Color | DisplayRowKind.DateTime | DisplayRowKind.Web => {
             a.kind_label == b.kind_label
                 && a.answer_from == b.answer_from
                 && a.copy_text == b.copy_text

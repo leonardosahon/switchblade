@@ -1,0 +1,280 @@
+/// Headless web search: query eligibility, DuckDuckGo Lite HTML extraction, and the state that
+/// backs Root's inline web answer row.
+namespace switchblade
+
+priv const WEB_SEARCH_DEBOUNCE_NS: u64 = 350_000_000
+priv const WEB_SEARCH_TITLE_MAX: u64 = 220
+priv const WEB_SEARCH_SNIPPET_MAX: u64 = 420
+priv const WEB_SEARCH_URL_MAX: u64 = 1024
+
+@derive(Eq, Copy)
+pub enum WebSearchStatus {
+    Idle,
+    Pending,
+    Loading,
+    Ready,
+    Error,
+}
+
+pub struct WebAnswer {
+    pub title: str = ""
+    pub snippet: str = ""
+    pub url: str = ""
+    pub source: str = "DuckDuckGo"
+}
+
+pub struct WebSearchState {
+    pub query: str = ""
+    pub status: WebSearchStatus = WebSearchStatus.Idle
+    pub due_ns: u64 = 0
+    pub answer: WebAnswer = WebAnswer {}
+    pub fetched_s: i64 = 0
+    pub attempt_s: i64 = 0
+    pub cache_query: str = ""
+    pub cache_answer: WebAnswer = WebAnswer {}
+}
+
+/// True when `q` looks like a short factual question worth a web search rather than an app name,
+/// arithmetic expression, or conversion.
+pub fn web_search_query_eligible(query: str) -> bool {
+    let q = std.text.lower(std.text.trim(query))
+    if q.len() < 10 || q.len() > 200 { return false }
+    for i: u64 in 0..q.len() {
+        let b = q.byte(i)
+        if b == '\n' || b == '\r' || b == '\t' || b == 0 { return false }
+    }
+    let words: u64 = std.text.split_whitespace(q).len()
+    if words < 3 { return false }
+    let prefixes: [str; 19] = [
+        "what is ", "what are ", "what was ", "what does ", "what do ",
+        "who is ", "who was ", "who are ", "when is ", "when was ",
+        "where is ", "where are ", "why is ", "why does ", "why do ",
+        "how is ", "how do ", "how does ", "how to ",
+    ]
+    for p in prefixes {
+        if std.text.starts_with(q, p) { return true }
+    }
+    if q.byte(q.len() - 1) == '?' { return true }
+    std.text.starts_with(q, "define ") || std.text.starts_with(q, "explain ") || std.text.starts_with(q, "meaning of ")
+}
+
+/// The copyable answer text for a result: the snippet when present, otherwise the title.
+pub fn WebAnswer.copy_text(a: WebAnswer) -> str {
+    if a.snippet.len() > 0 { a.snippet.clone() } else { a.title.clone() }
+}
+
+/// Clear the active search state (keeping the last small cache for backspacing).
+pub fn WebSearchState.reset_to(mut w: WebSearchState, query: str, due_ns: u64, status: WebSearchStatus) {
+    w.query = query.clone()
+    w.due_ns = due_ns
+    w.status = status
+    w.answer = WebAnswer {}
+}
+
+/// True when `w` currently holds a ready answer produced for `query`.
+pub fn WebSearchState.answer_for(w: WebSearchState, query: str) -> bool {
+    w.status is WebSearchStatus.Ready && w.query == std.text.trim(query) && (w.answer.title.len() > 0 || w.answer.snippet.len() > 0)
+}
+
+
+/// Strip HTML tags from a small fragment and decode entities/whitespace, bounded to `cap` bytes.
+priv fn web_clean_fragment(raw: str, cap: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let in_tag = false
+    let i: u64 = 0
+    while i < raw.len() {
+        let b = raw.byte(i)
+        if b == '<' {
+            in_tag = true
+        } else if b == '>' && in_tag {
+            in_tag = false
+        } else if !in_tag {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    lp_html_decode(bytes_into_str(out), cap)
+}
+
+/// Find the first of two markup spellings from `from`; returns `(position, needle_len)`.
+priv fn web_find_attr(raw: str, from: u64, single: str, double: str) -> Option<(u64, u64)> {
+    let a = std.text.find_sub_in(raw, from, raw.len(), single)
+    let b = std.text.find_sub_in(raw, from, raw.len(), double)
+    if a is .Some(pa) {
+        if b is .Some(pb) {
+            return if pa <= pb { .Some((pa, single.len())) } else { .Some((pb, double.len())) }
+        }
+        return .Some((pa, single.len()))
+    }
+    if b is .Some(pb) { return .Some((pb, double.len())) }
+    .None
+}
+
+/// Resolve a DuckDuckGo Lite result href (usually a `/l/?uddg=` redirect) to its destination URL.
+priv fn web_decode_result_url(href: str) -> str {
+    let clean = lp_html_decode(href, WEB_SEARCH_URL_MAX)
+    if clean.len() == 0 { return "" }
+    let uddg = std.text.find_sub_in(clean, 0, clean.len(), "uddg=")
+    let out: str = if uddg is .Some(p) {
+        let start = p + 5
+        let end = std.text.find_sub_in(clean, start, clean.len(), "&") ?? clean.len()
+        percent_decode_forgiving(clean[start..end].clone(), false)
+    } else if std.text.starts_with(clean, "//") {
+        "https:$clean"
+    } else if std.text.starts_with(clean, "/") {
+        "https://duckduckgo.com$clean"
+    } else {
+        clean
+    }
+    if out.len() == 0 || out.len() > WEB_SEARCH_URL_MAX { return "" }
+    if !std.text.starts_with(out, "https://") && !std.text.starts_with(out, "http://") { return "" }
+    out
+}
+
+/// Extract the first result title, snippet, and destination URL from a DuckDuckGo Lite HTML page.
+pub fn web_search_parse_html(raw: str) -> Option<WebAnswer> {
+    if raw.len() == 0 { return .None }
+    let (marker, marker_len) = web_find_attr(raw, 0, "class='result-link'", "class=\"result-link\"") ?? return .None
+    let anchor: u64 = marker
+    while anchor > 0 && !std.text.matches_at(raw, anchor - 1, "<a ") && !std.text.matches_at(raw, anchor - 1, "<a\n") {
+        anchor = anchor - 1
+    }
+    let href_mark = std.text.find_sub_in(raw, anchor, marker + marker_len, "href=") ?? return .None
+    let q_at = std.text.skip_bytes(raw, href_mark + 5, std.text.is_ascii_space)
+    if q_at >= raw.len() { return .None }
+    let quote = raw.byte(q_at)
+    if quote != '"' && quote != '\'' { return .None }
+    let href_start = q_at + 1
+    let href_end: u64 = loop (i: u64 = href_start) {
+        if i >= raw.len() { break i }
+        if raw.byte(i) == quote { break i }
+        continue(i + 1)
+    }
+    if href_end >= raw.len() { return .None }
+    let url = web_decode_result_url(raw[href_start..href_end].clone())
+    let title_open = std.text.find_sub_in(raw, marker + marker_len, raw.len(), ">") ?? return .None
+    let title_start = title_open + 1
+    let title_end = std.text.find_sub_in(raw, title_start, raw.len(), "</a>") ?? return .None
+    let title = web_clean_fragment(raw[title_start..title_end].clone(), WEB_SEARCH_TITLE_MAX)
+    if title.len() == 0 { return .None }
+    let snippet: str = if web_find_attr(raw, title_end, "class='result-snippet'", "class=\"result-snippet\"") is .Some((sm, sm_len)) {
+        let snip_open = std.text.find_sub_in(raw, sm + sm_len, raw.len(), ">") ?? raw.len()
+        if snip_open < raw.len() {
+            let snip_start = snip_open + 1
+            let snip_end = std.text.find_sub_in(raw, snip_start, raw.len(), "</td>") ?? raw.len()
+            web_clean_fragment(raw[snip_start..snip_end].clone(), WEB_SEARCH_SNIPPET_MAX)
+        } else { "" }
+    } else { "" }
+    .Some(WebAnswer { title, snippet, url, source: "DuckDuckGo" })
+}
+
+/// Encode a successful result or an error into the internal `OK\t...` / `ERR\t...` wire record.
+priv fn web_search_encode_ok(a: WebAnswer) -> str {
+    let title = lp_trim_clean(a.title)
+    let snippet = lp_trim_clean(a.snippet)
+    let url = lp_trim_clean(a.url)
+    "OK\t${title}\t${snippet}\t${url}\n"
+}
+
+/// Decode a `web_search_net` wire record into `(ok, answer)`.
+pub fn web_search_parse_record(raw: str) -> (bool, WebAnswer) {
+    let end: u64 = raw.len()
+    let line: str = if end > 0 && raw.byte(end - 1) == '\n' { raw[0..end - 1].clone() } else { raw.clone() }
+    let cols: Vec<str> = std.text.split(line, "\t")
+    if cols.len() == 0 || cols[0] != "OK" { return (false, WebAnswer {}) }
+    let title = if cols.len() > 1 { cols[1].clone() } else { "" }
+    let snippet = if cols.len() > 2 { cols[2].clone() } else { "" }
+    let url = if cols.len() > 3 { cols[3].clone() } else { "" }
+    (true, WebAnswer { title, snippet, url, source: "DuckDuckGo" })
+}
+
+/// True when `w` still has an in-flight search for `query`.
+pub fn WebSearchState.is_loading_for(w: WebSearchState, query: str) -> bool {
+    w.status is WebSearchStatus.Loading && w.query == std.text.trim(query)
+}
+
+/// Sync the web-search state with the current Root query. Answer changes schedule a debounced
+/// live search; demo/headless runs never touch the network.
+priv fn app_web_prepare_root(mut st: LauncherState, host: HostHandle, now_ns: u64) needs { Http } {
+    let in_root = st.mode is ViewMode.Root && st.scope is SearchScope.Root && (st.input.active_arg is .None)
+    let q = if in_root { std.text.trim(st.query) } else { "" }
+    let active_http = st.live.http.web.active || st.live.http.web.req_id != 0
+    if !in_root {
+        if st.live.web.query.len() > 0 || st.live.web.due_ns > 0 || active_http {
+            st.live.web.reset_to("", 0, WebSearchStatus.Idle)
+            if active_http { web_search_net_cancel(mut st.live.http, host) }
+        }
+        return ()
+    }
+    if q == st.live.web.query { return () }
+    if active_http { web_search_net_cancel(mut st.live.http, host) }
+    let had_answer = st.live.web.answer.title.len() > 0 || st.live.web.answer.snippet.len() > 0
+    if !st.is_live() {
+        st.live.web.reset_to(q, 0, WebSearchStatus.Idle)
+    } else if web_search_query_eligible(q) {
+        if st.live.web.cache_query == q && (st.live.web.cache_answer.title.len() > 0 || st.live.web.cache_answer.snippet.len() > 0) {
+            st.live.web.reset_to(q, 0, WebSearchStatus.Ready)
+            st.live.web.answer = st.live.web.cache_answer.clone()
+        } else {
+            st.live.web.reset_to(q, now_ns + WEB_SEARCH_DEBOUNCE_NS, WebSearchStatus.Pending)
+        }
+    } else {
+        st.live.web.reset_to(q, 0, WebSearchStatus.Idle)
+    }
+    if had_answer || st.live.web.answer.title.len() > 0 || st.live.web.answer.snippet.len() > 0 {
+        st.dirty = true
+    }
+}
+
+/// Fire a due web search once the debounce deadline arrives.
+priv fn app_web_tick(mut st: LauncherState, host: HostHandle, now_ns: u64) needs { Http } {
+    let in_root = st.visible && st.mode is ViewMode.Root && st.scope is SearchScope.Root && (st.input.active_arg is .None)
+    if !in_root {
+        if st.live.web.due_ns > 0 || st.live.http.web.active || st.live.http.web.req_id != 0 {
+            st.live.web.reset_to("", 0, WebSearchStatus.Idle)
+            web_search_net_cancel(mut st.live.http, host)
+        }
+        return ()
+    }
+    let q = std.text.trim(st.query)
+    if q != st.live.web.query {
+        app_web_prepare_root(mut st, host, now_ns)
+        return ()
+    }
+    if st.live.web.due_ns == 0 || now_ns < st.live.web.due_ns { return () }
+    st.live.web.due_ns = 0
+    if !st.is_live() { return () }
+    let want = st.live.web.query.clone()
+    if web_search_net_request(mut st.live.http, host, want) {
+        st.live.web.status = WebSearchStatus.Loading
+    } else {
+        st.live.web.status = WebSearchStatus.Error
+    }
+    st.dirty = true
+}
+
+/// Apply a completed web-search wire record, updating the cached answer and rebuilding Root.
+priv fn app_web_search_apply(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, rec: str, now_s: i64) needs { AppServices, std.sys.Clock } {
+    if !st.live.web.is_loading_for(std.text.trim(st.query)) { return () }
+    let (ok, ans) = web_search_parse_record(rec)
+    let q = st.live.web.query.clone()
+    st.live.web.attempt_s = now_s
+    if ok {
+        st.live.web.status = WebSearchStatus.Ready
+        st.live.web.answer = ans.clone()
+        st.live.web.cache_query = q
+        st.live.web.cache_answer = ans
+        st.live.web.fetched_s = now_s
+    } else {
+        st.live.web.status = WebSearchStatus.Error
+        st.live.web.answer = WebAnswer {}
+    }
+    if st.mode is ViewMode.Root && st.scope is SearchScope.Root && std.text.trim(st.query) == st.live.web.query {
+        let prev_sel = st.selected
+        app_rebuild_rows(mut st, host)
+        st.scroll_y = root_viewport(st).clamp(st.scroll_y)
+        if st.selected != prev_sel { st.dirty = true }
+    }
+    let _ = vs
+    st.dirty = true
+}

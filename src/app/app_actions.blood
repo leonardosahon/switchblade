@@ -169,6 +169,7 @@ priv fn app_rebuild_rows(mut st: LauncherState, host: HostHandle) needs { AppSer
                 app_dict_prepare_root(mut st, host)
                 app_stock_prepare_root(mut st, host, now_s)
                 app_rates_prepare_root(mut st, host, now_s)
+                app_web_prepare_root(mut st, host, now_ns)
                 let ctx = app_build_root_query_ctx(st, st.query, st.scope, MAX_RESULTS, now_s, st.input.dt_memo)
                 st.rows = build_root_rows_borrowed(st.catalog.cat, st.idx, st.catalog.cmds, st.catalog.emojis, st.catalog.quicklinks, st.catalog.snippets.items, st.catalog.scripts.items, st.live.procs, st.catalog.panes, st.live.oc_sessions, st.catalog.exts.items, st.live.rates.table, st.catalog.usage, st.overrides, st.query, st.scope, ctx)
                 if st.scope is SearchScope.Root {

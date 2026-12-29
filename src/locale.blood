@@ -1,0 +1,165 @@
+/// The user's system locale: region-driven default currency, 12/24-hour clock, and date order.
+/// Parsed once at boot from the host locale line (`<temp-pref>\t<region-or-locale>`).
+namespace switchblade
+
+@derive(Eq, Copy)
+pub enum DateOrder {
+    Mdy,
+    Dmy,
+    Ymd,
+}
+
+pub struct UserLocale {
+    pub language: str = "en"
+    pub country: str = "US"
+    pub currency: str = "USD"
+    pub date_order: DateOrder = DateOrder.Mdy
+    pub hour_24: bool = false
+}
+
+/// The two-letter region inside a locale or host locale line: `NG` from `NG`, `en_NG` or
+/// `en_NG.UTF-8`; `""` for `C`, `POSIX` or an unset environment.
+pub fn locale_region_from(raw: str) -> str {
+    let cols: Vec<str> = std.text.split(raw, "\t")
+    let loc = if cols.len() > 1 { std.text.trim(cols[1]) } else { std.text.trim(raw) }
+    if loc.len() == 0 { return "" }
+    let start: u64 = 0
+    let end: u64 = loc.len()
+    for i: u64 in 0..loc.len() {
+        let b = loc.byte(i)
+        if b == '.' || b == '@' {
+            end = i
+            break ()
+        }
+        if b == '_' || b == '-' { start = i + 1 }
+    }
+    if end > start && end - start == 2 {
+        let c0 = loc.byte(start)
+        let c1 = loc.byte(start + 1)
+        if std.text.is_ascii_alpha(c0) && std.text.is_ascii_alpha(c1) {
+            return std.text.upper(loc[start..end])
+        }
+    }
+    ""
+}
+
+/// Regions whose currency is not the euro or another single obvious default handled below.
+pub fn locale_currency_for_region(reg: str) -> str {
+    match reg {
+        "NG" => "NGN", "GH" => "GHS", "KE" => "KES", "TZ" => "TZS", "UG" => "UGX",
+        "ZA" => "ZAR", "EG" => "EGP", "MA" => "MAD", "DZ" => "DZD", "TN" => "TND",
+        "ET" => "ETB", "RW" => "RWF", "ZM" => "ZMW", "ZW" => "ZWL", "BW" => "BWP",
+        "NA" => "NAD", "MZ" => "MZN", "AO" => "AOA", "CM" => "XAF", "CI" => "XOF",
+        "SN" => "XOF", "BF" => "XOF", "ML" => "XOF", "NE" => "XOF", "TG" => "XOF",
+        "BJ" => "XOF", "CD" => "CDF", "MW" => "MWK", "LS" => "LSL", "SZ" => "SZL",
+        "US" => "USD", "PR" => "USD", "GU" => "USD", "VI" => "USD", "AS" => "USD",
+        "MP" => "USD", "UM" => "USD", "EC" => "USD", "SV" => "USD", "PA" => "USD",
+        "CA" => "CAD", "GB" => "GBP", "IE" => "EUR", "FR" => "EUR", "DE" => "EUR",
+        "ES" => "EUR", "IT" => "EUR", "PT" => "EUR", "NL" => "EUR", "BE" => "EUR",
+        "AT" => "EUR", "FI" => "EUR", "GR" => "EUR", "SK" => "EUR", "SI" => "EUR",
+        "EE" => "EUR", "LV" => "EUR", "LT" => "EUR", "LU" => "EUR", "CY" => "EUR",
+        "MT" => "EUR", "HR" => "EUR", "BG" => "EUR", "RO" => "RON", "PL" => "PLN",
+        "CZ" => "CZK", "HU" => "HUF", "SE" => "SEK", "DK" => "DKK", "NO" => "NOK",
+        "IS" => "ISK", "CH" => "CHF", "LI" => "CHF", "JP" => "JPY", "CN" => "CNY",
+        "HK" => "HKD", "MO" => "MOP", "TW" => "TWD", "KR" => "KRW", "IN" => "INR",
+        "PK" => "PKR", "BD" => "BDT", "LK" => "LKR", "NP" => "NPR", "BT" => "BTN",
+        "MV" => "MVR", "ID" => "IDR", "MY" => "MYR", "SG" => "SGD", "TH" => "THB",
+        "VN" => "VND", "PH" => "PHP", "KH" => "KHR", "LA" => "LAK", "MM" => "MMK",
+        "AU" => "AUD", "NZ" => "NZD", "PG" => "PGK", "FJ" => "FJD", "SB" => "SBD",
+        "VU" => "VUV", "TO" => "TOP", "WS" => "WST", "MX" => "MXN", "BR" => "BRL",
+        "AR" => "ARS", "CL" => "CLP", "CO" => "COP", "PE" => "PEN", "VE" => "VES",
+        "UY" => "UYU", "PY" => "PYG", "BO" => "BOB", "CR" => "CRC", "GT" => "GTQ",
+        "HN" => "HNL", "NI" => "NIO", "DO" => "DOP", "CU" => "CUP", "JM" => "JMD",
+        "TT" => "TTD", "BB" => "BBD", "BS" => "BSD", "BZ" => "BZD", "HT" => "HTG",
+        "RU" => "RUB", "BY" => "BYN", "UA" => "UAH", "MD" => "MDL", "RS" => "RSD",
+        "BA" => "BAM", "MK" => "MKD", "AL" => "ALL", "GE" => "GEL", "AM" => "AMD",
+        "AZ" => "AZN", "KZ" => "KZT", "UZ" => "UZS", "KG" => "KGS", "TJ" => "TJS",
+        "TM" => "TMT", "TR" => "TRY", "IL" => "ILS", "SA" => "SAR", "AE" => "AED",
+        "QA" => "QAR", "KW" => "KWD", "BH" => "BHD", "OM" => "OMR", "JO" => "JOD",
+        "LB" => "LBP", "SY" => "SYP", "IQ" => "IQD", "IR" => "IRR", "AF" => "AFN",
+        "YE" => "YER",
+        _ => "USD",
+    }
+}
+
+/// Approximate USD per one unit for locale currencies outside the built-in core table, so a
+/// locale default can still preview a conversion before the live feed arrives (or offline).
+/// Live rates replace these whenever loaded. `None` for codes this table does not know.
+pub fn locale_currency_static_usd(code: str) -> Option<f64> {
+    match code {
+        "NGN" => .Some(0.00065), "GHS" => .Some(0.065), "KES" => .Some(0.0077),
+        "TZS" => .Some(0.00038), "UGX" => .Some(0.00027), "ZAR" => .Some(0.055),
+        "EGP" => .Some(0.020), "MAD" => .Some(0.10), "DZD" => .Some(0.0074),
+        "TND" => .Some(0.32), "ETB" => .Some(0.0080), "RWF" => .Some(0.00072),
+        "ZMW" => .Some(0.036), "ZWL" => .Some(0.0031), "BWP" => .Some(0.073),
+        "NAD" => .Some(0.055), "MZN" => .Some(0.0157), "AOA" => .Some(0.0011),
+        "XAF" => .Some(0.0016), "XOF" => .Some(0.0016), "CDF" => .Some(0.00035),
+        "MWK" => .Some(0.00058), "LSL" => .Some(0.055), "SZL" => .Some(0.055),
+        "RON" => .Some(0.22), "PLN" => .Some(0.25), "CZK" => .Some(0.043),
+        "DKK" => .Some(0.146), "NOK" => .Some(0.093), "ISK" => .Some(0.0072),
+        "TWD" => .Some(0.031), "MOP" => .Some(0.124), "PKR" => .Some(0.0036),
+        "BDT" => .Some(0.0083), "LKR" => .Some(0.0034), "NPR" => .Some(0.0072),
+        "BTN" => .Some(0.012), "MVR" => .Some(0.065), "MYR" => .Some(0.22),
+        "THB" => .Some(0.029), "VND" => .Some(0.000039), "PHP" => .Some(0.017),
+        "KHR" => .Some(0.00024), "LAK" => .Some(0.000047), "MMK" => .Some(0.00048),
+        "NZD" => .Some(0.59), "PGK" => .Some(0.25), "FJD" => .Some(0.44),
+        "SBD" => .Some(0.12), "VUV" => .Some(0.0083), "TOP" => .Some(0.42),
+        "WST" => .Some(0.36), "ARS" => .Some(0.00088), "CLP" => .Some(0.0010),
+        "COP" => .Some(0.00024), "PEN" => .Some(0.27), "VES" => .Some(0.0027),
+        "UYU" => .Some(0.025), "PYG" => .Some(0.00013), "BOB" => .Some(0.145),
+        "CRC" => .Some(0.0019), "GTQ" => .Some(0.13), "HNL" => .Some(0.040),
+        "NIO" => .Some(0.027), "DOP" => .Some(0.017), "CUP" => .Some(0.042),
+        "JMD" => .Some(0.0064), "TTD" => .Some(0.147), "BBD" => .Some(0.50),
+        "BSD" => .Some(1.0), "BZD" => .Some(0.50), "HTG" => .Some(0.0076),
+        "RUB" => .Some(0.012), "BYN" => .Some(0.31), "UAH" => .Some(0.024),
+        "MDL" => .Some(0.056), "RSD" => .Some(0.0090), "BAM" => .Some(0.55),
+        "MKD" => .Some(0.017), "ALL" => .Some(0.011), "GEL" => .Some(0.37),
+        "AMD" => .Some(0.0026), "AZN" => .Some(0.59), "KZT" => .Some(0.0020),
+        "UZS" => .Some(0.000079), "KGS" => .Some(0.011), "TJS" => .Some(0.092),
+        "TMT" => .Some(0.29), "TRY" => .Some(0.029), "ILS" => .Some(0.27),
+        "SAR" => .Some(0.27), "AED" => .Some(0.27), "QAR" => .Some(0.27),
+        "KWD" => .Some(3.25), "BHD" => .Some(2.65), "OMR" => .Some(2.60),
+        "JOD" => .Some(1.41), "LBP" => .Some(0.000011), "SYP" => .Some(0.000077),
+        "IQD" => .Some(0.00076), "IRR" => .Some(0.000024), "AFN" => .Some(0.014),
+        "YER" => .Some(0.0040),
+        _ => .None,
+    }
+}
+
+/// Regions that use a 12-hour clock by convention.
+pub fn locale_hour_24(reg: str) -> bool {
+    match reg {
+        "US" | "CA" | "AU" | "NZ" | "PH" | "IN" | "PK" | "BD" | "MY" | "MX" | "CO"
+        | "PE" | "SA" | "EG" | "CR" | "PA" | "PR" | "JM" | "TT" | "BS" | "BZ" => false,
+        _ => true,
+    }
+}
+
+/// Date order by region: month-first in the US and Philippines, year-first in East Asia and a few
+/// European countries, day-first almost everywhere else.
+pub fn locale_date_order(reg: str) -> DateOrder {
+    match reg {
+        "US" | "PH" => DateOrder.Mdy,
+        "CN" | "JP" | "KR" | "TW" | "HU" | "IR" | "LT" | "LV" | "SE" | "CA" => DateOrder.Ymd,
+        _ => DateOrder.Dmy,
+    }
+}
+
+/// Parse the host's locale line into a complete `UserLocale`. Missing or unrecognized regions fall
+/// back to the US locale so demo and test behavior stays deterministic.
+pub fn locale_from_host(raw: str) -> UserLocale {
+    let found = locale_region_from(raw)
+    let reg: str = if found.len() == 2 { found } else { "US" }
+    UserLocale {
+        language: "en",
+        country: reg.clone(),
+        currency: locale_currency_for_region(reg),
+        date_order: locale_date_order(reg),
+        hour_24: locale_hour_24(reg),
+    }
+}
+
+/// The currency conversions should use: an explicit user choice wins, otherwise the locale's.
+pub fn effective_default_currency(o: OverrideStore, locale: UserLocale) -> str {
+    if o.default_currency_set { o.default_currency.clone() } else { locale.currency.clone() }
+}

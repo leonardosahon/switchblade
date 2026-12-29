@@ -512,7 +512,7 @@ priv fn app_rates_apply_records(mut st: LauncherState, host: HostHandle, recs: V
     // A failed or empty response must also retire a visible "Fetching" row.
     if changed || (loading && !st.live.rates.crypto_in_flight && st.mode is ViewMode.Root
         && (rates_cashtag(std.text.trim(st.query)) is .Some
-            || eval_convert_crypto_status(st.query, st.live.rates.table, false, st.overrides.default_currency) is .Some)) {
+            || eval_convert_crypto_status(st.query, st.live.rates.table, false, effective_default_currency(st.overrides, st.rt.locale)) is .Some)) {
         if st.mode is ViewMode.Root {
             app_rebuild_rows(mut st, host)
             st.scroll_y = root_viewport(st).clamp(st.scroll_y)

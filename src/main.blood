@@ -620,6 +620,7 @@ priv fn app_pump_frame(host: HostHandle, mut st: LauncherState, mut vs: Launcher
     app_speedtest_tick(mut st, latest_t)
     app_plugin_tick(mut st, host, latest_t)
     weather_suggest_tick(mut st, host, latest_t)
+    app_web_tick(mut st, host, latest_t)
     weather_tick(mut st, latest_t)
     app_sysmon_tick(mut st, host, latest_t)
     app_update_tick(mut st, host, now_epoch_s(), latest_t)

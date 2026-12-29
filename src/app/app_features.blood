@@ -375,6 +375,10 @@ priv fn app_wait_ms_for(st: LauncherState, activity: WaitActivity, now_s: i64, n
         let d = if now_ns >= st.suggest.due_ns { 1 } else { (st.suggest.due_ns - now_ns + 999_999) / 1_000_000 }
         base = std.num.min(base, d)
     }
+    if st.visible && st.mode is ViewMode.Root && st.live.web.due_ns > 0 {
+        let d = if now_ns >= st.live.web.due_ns { 1 } else { (st.live.web.due_ns - now_ns + 999_999) / 1_000_000 }
+        base = std.num.min(base, d)
+    }
     base = screenshots_wait_ms(st, base, now_ns)
     let tr_due = st.live.translator.due_ns
     if tr_due > 0 && st.visible && st.mode is ViewMode.Translate && st.live.translator.marked.len() == 0 {

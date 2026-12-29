@@ -1,0 +1,86 @@
+/// Async headless web search over the shared HTTP router. Fetches DuckDuckGo Lite HTML for a
+/// debounced question query and emits an `OK\t<title>\t<snippet>\t<url>` or `ERR` record.
+namespace switchblade
+
+priv const WEB_SEARCH_USER_AGENT: str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+priv const WEB_SEARCH_TIMEOUT_MS: u64 = 8_000
+priv const WEB_SEARCH_MAX_BYTES: u64 = 262_144
+
+/// In-flight web search slot on `HttpRouter` (last query wins).
+pub struct WebSearchNetState {
+    pub seq: u64 = 0
+    pub req_id: u64 = 0
+    pub active: bool = false
+    pub query: str = ""
+}
+
+priv fn web_search_net_spec(query: str) -> HttpSpec {
+    let enc = http_url_encode(std.text.trim(query))
+    HttpSpec {
+        method: "GET",
+        url: "https://lite.duckduckgo.com/lite/?q=$enc",
+        flags: 0,
+        timeout_ms: WEB_SEARCH_TIMEOUT_MS,
+        max_bytes: WEB_SEARCH_MAX_BYTES,
+        headers: [
+            HttpHeader { name: "User-Agent", value: WEB_SEARCH_USER_AGENT },
+            HttpHeader { name: "Accept", value: "text/html" },
+            HttpHeader { name: "Accept-Language", value: "en-US,en;q=0.9" },
+        ],
+    }
+}
+
+priv fn web_search_net_cancel(mut http: HttpRouter, host: HostHandle) needs { Http } {
+    if http.web.req_id != 0 {
+        let old_id = http.web.req_id
+        HttpRouter.remove(mut http, old_id)
+        let _ = host_http_cancel(host, old_id)
+        http.web.req_id = 0
+    }
+    http.web.active = false
+}
+
+/// Queue a search for `query`, cancelling the previous in-flight one once the new request is
+/// accepted. Returns false on invalid/blank query or send refusal.
+priv fn web_search_net_request(mut http: HttpRouter, host: HostHandle, query: str) -> bool needs { Http } {
+    let q = std.text.trim(query)
+    if !web_search_query_eligible(q) { return false }
+    let req_id = HttpRouter.alloc_id(mut http)
+    let spec = web_search_net_spec(q)
+    let empty: Vec<u8> = []
+    if !host_http_send(host, req_id, spec, empty.view_of()) { return false }
+    web_search_net_cancel(mut http, host)
+    http.web.seq = http.web.seq + 1
+    if http.web.seq == 0 { http.web.seq = 1 }
+    let seq = http.web.seq
+    http.web.req_id = req_id
+    http.web.active = true
+    http.web.query = q
+    HttpRouter.register(mut http, req_id, HttpOwner.WebSearch { seq })
+    true
+}
+
+/// Handle one routed HTTP event for `HttpOwner.WebSearch { seq }`.
+priv fn web_search_net_on_event(mut http: HttpRouter, seq: u64, ev: HttpEvent) -> Option<str> {
+    if !http.web.active || seq != http.web.seq { return .None }
+    match ev.kind {
+        HttpEventKind.Headers | HttpEventKind.Chunk => .None,
+        HttpEventKind.Response => {
+            http.web.active = false
+            http.web.req_id = 0
+            if ev.status >= 200 && ev.status < 300 && (ev.rflags & HTTP_RFLAG_TRUNCATED) == 0 {
+                if (try std.bytes.to_str(ev.body.view_of())).ok() is .Some(raw) {
+                    if web_search_parse_html(raw) is .Some(ans) {
+                        return .Some(web_search_encode_ok(ans))
+                    }
+                }
+            }
+            .Some("ERR\tWeb search unavailable\n")
+        }
+        HttpEventKind.Error | HttpEventKind.Done => {
+            http.web.active = false
+            http.web.req_id = 0
+            .Some("ERR\tWeb search unavailable\n")
+        }
+    }
+}

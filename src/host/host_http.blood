@@ -68,6 +68,7 @@ pub enum HttpOwner {
     WeatherSuggest { seq: u64 },
     Stock { seq: u64 },
     Translate { seq: u64 },
+    WebSearch { seq: u64 },
     Plugin { instance_id: u64, plugin_req_id: u64 },
 }
 
@@ -88,6 +89,7 @@ pub struct HttpRouter {
     pub wx_suggest: WeatherSuggestNetState = WeatherSuggestNetState {}
     pub stock: StockNetState = StockNetState {}
     pub tr: TranslateNetState = TranslateNetState {}
+    pub web: WebSearchNetState = WebSearchNetState {}
     pub oc_env: OcEnv = OcEnv {}
     pub oc_synced_url: str = ""
     pub oc_warm_synced: bool = false
@@ -742,6 +744,11 @@ priv fn app_http_on_ready(mut st: LauncherState, mut vs: LauncherViewState, host
                 HttpOwner.Translate { seq } => {
                     if translate_net_on_event(mut st.live.http, seq, events[i]) is .Some(rec) {
                         app_tr_apply_google(mut st, rec)
+                    }
+                }
+                HttpOwner.WebSearch { seq } => {
+                    if web_search_net_on_event(mut st.live.http, seq, events[i]) is .Some(rec) {
+                        app_web_search_apply(mut st, mut vs, host, rec, now_s)
                     }
                 }
                 HttpOwner.Plugin { instance_id, plugin_req_id } => {

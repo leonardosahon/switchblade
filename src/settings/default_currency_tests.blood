@@ -49,10 +49,15 @@ test "Default Currency and Show Files in Search are written only when changed, a
     assert back.default_currency == "IDR" && !back.files_in_search
     let dyn_o = OverrideStore.decode_tsv("DC\tpln\n")
     assert dyn_o.default_currency == "PLN" && OverrideStore.encode_tsv(dyn_o).contains("DC\tPLN\n")
-    for raw in ["DC\tXYZZ\n", "DC\tXX\n", "DC\t123\n", "DC\tXXX\n", "DC\tXTS\n", "DC\t\n", "DC\tusd\n"] {
+    for raw in ["DC\tXYZZ\n", "DC\tXX\n", "DC\t123\n", "DC\tXXX\n", "DC\tXTS\n", "DC\t\n"] {
         assert OverrideStore.decode_tsv(raw).default_currency == "USD"
+        assert !OverrideStore.decode_tsv(raw).default_currency_set
         assert !OverrideStore.encode_tsv(OverrideStore.decode_tsv(raw)).contains("DC\t")
     }
+    // An explicit USD choice persists even when the user's locale would default to another currency.
+    let explicit_usd = OverrideStore.decode_tsv("DC\tusd\n")
+    assert explicit_usd.default_currency == "USD" && explicit_usd.default_currency_set
+    assert OverrideStore.encode_tsv(explicit_usd).contains("DC\tUSD\n")
 }
 
 test "the currency picker opens on the saved currency, filters by code or name, scrolls, saves on Return and cancels on Esc" {

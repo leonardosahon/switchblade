@@ -25,6 +25,7 @@ priv fn primary_action_for_row(row: DisplayRow, cmd_mod: bool) -> RowActionKind 
         }
         DisplayRowKind.OpenCodeSession => if cmd_mod { RowActionKind.OcOpenInOpenCode } else { RowActionKind.OcQuickSteer }
         DisplayRowKind.CalendarCreate => RowActionKind.Open
+        DisplayRowKind.Web => if cmd_mod { RowActionKind.OpenUrl } else { RowActionKind.CopyResult }
     }
 }
 

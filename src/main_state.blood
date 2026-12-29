@@ -9,6 +9,7 @@ pub struct HostRuntimeState {
     pub custom_roots: Vec<str> = []
     pub win_env: WinEnv = WinEnv {}
     pub tz_offset_s: i64 = 0
+    pub locale: UserLocale = UserLocale {}
     pub headless_daemon: bool = false
     pub allow_private: bool = false
     pub dev_mode: bool = false
@@ -186,6 +187,7 @@ pub struct LiveWidgetsState {
     pub oc_sessions_fetched_ns: u64 = 0
     pub http: HttpRouter = HttpRouter {}
     pub rates: RatesState = RatesState {}
+    pub web: WebSearchState = WebSearchState {}
     /// AI command runs: the background paste run and the Ask AI thread a result view set aside.
     pub ai: AiRunState = AiRunState {}
     pub chat_ctx_dismissed: bool = false

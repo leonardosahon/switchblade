@@ -33,6 +33,7 @@ pub enum DisplayRowKind {
     OpenCodeSession,
     CalendarCreate,
     Contact,
+    Web,
 }
 
 pub struct DisplayRow {
@@ -114,6 +115,9 @@ pub struct RootQueryContext {
     pub oc_sessions: Vec<OpenCodeSession> = []
     pub exts: Vec<ExtCmd> = []
     pub direct_path: Option<DirectPathHit> = .None
+    pub locale: UserLocale = UserLocale {}
+    pub default_currency: str = DEFAULT_CURRENCY
+    pub web_answer: WebAnswer = WebAnswer {}
 }
 
 priv fn res_build_empty_suggestions(
@@ -296,7 +300,7 @@ priv fn res_collect_inline_answers(
         .Some(col) => pinned_inline.push(row_from_color(col)),
         .None => ()
     }
-    match eval_datetime_with_target(query, ctx.now_s, ctx.tz_offset_s, ctx.dt_target_tz_offset_s) {
+    match eval_datetime_with_locale(query, ctx.now_s, ctx.tz_offset_s, ctx.dt_target_tz_offset_s, ctx.locale) {
         .Some(dt) => {
             let sym = if dt.category == "Date" { "calendar" } else { "clock" }
             pinned_inline.push(row_inline(DisplayRowKind.DateTime, dt.title, dt.category, dt.copy_text, subtitle: dt.subtitle, sf_symbol: sym))
@@ -322,6 +326,14 @@ priv fn res_collect_inline_answers(
         .None => if eval_convert_crypto_status(query, rates, ctx.crypto_in_flight, default_currency) is .Some((cv, code)) {
             pinned_inline.push(row_inline(DisplayRowKind.Convert, cv.title, cv.category, cv.copy_text, subtitle: cv.note, answer_from: cv.subtitle, uri_key: "crypto:$code", sf_symbol: "arrow.left.arrow.right"))
         }
+    }
+    if ctx.web_answer.title.len() > 0 || ctx.web_answer.snippet.len() > 0 {
+        let wa = ctx.web_answer.clone()
+        let copy = wa.copy_text()
+        let subtitle = if wa.snippet.len() > 0 { "${wa.snippet}  ·  ${wa.source}" } else { wa.source.clone() }
+        let wr = row_inline(DisplayRowKind.Web, wa.title, "Web", copy, subtitle: subtitle, answer_from: wa.source, sf_symbol: "globe", prior_cb: 9600)
+        wr.url = wa.url
+        pinned_inline.push(wr)
     }
     match eval_devtools_memo(query, ctx.now_s, ctx.dt_memo) {
         .Some(dt) => pinned_inline.push(row_inline(DisplayRowKind.Convert, dt.title, dt.category, dt.copy_text, subtitle: dt.subtitle, answer_from: dt.source, sf_symbol: dt.symbol, sensitive: dt.sensitive)),
@@ -413,7 +425,7 @@ priv fn build_root_rows_borrowed(
             pinned_inline.push(row_from_quicklink_match(qm, 7))
             ql_pin_n = 1
         }
-        if res_collect_inline_answers(mut pinned_inline, query, q_low, procs, sel_hits, rates, overrides.default_currency, ctx) {
+        if res_collect_inline_answers(mut pinned_inline, query, q_low, procs, sel_hits, rates, ctx.default_currency, ctx) {
             non_pin_inline = true
         }
         if parse_app_lifecycle_query(query) is .Some(alq) {
@@ -653,7 +665,7 @@ priv fn row_can_pin(row: DisplayRow) -> bool {
         DisplayRowKind.App => row.app_lifecycle is .None
         DisplayRowKind.Command => row.uri_key != DIRECT_PATH_URI_KEY
         DisplayRowKind.Entry | DisplayRowKind.Quicklink | DisplayRowKind.Snippet | DisplayRowKind.Script | DisplayRowKind.Extension | DisplayRowKind.Pane => true
-        DisplayRowKind.Calc | DisplayRowKind.Convert | DisplayRowKind.Stock | DisplayRowKind.Color | DisplayRowKind.DateTime | DisplayRowKind.Dictionary | DisplayRowKind.Timer | DisplayRowKind.BrowserTab | DisplayRowKind.Process | DisplayRowKind.Emoji | DisplayRowKind.Clipboard | DisplayRowKind.Transform | DisplayRowKind.OpenCodeSession | DisplayRowKind.CalendarCreate | DisplayRowKind.Contact | DisplayRowKind.PluginInline => false
+        DisplayRowKind.Calc | DisplayRowKind.Convert | DisplayRowKind.Stock | DisplayRowKind.Color | DisplayRowKind.DateTime | DisplayRowKind.Dictionary | DisplayRowKind.Timer | DisplayRowKind.BrowserTab | DisplayRowKind.Process | DisplayRowKind.Emoji | DisplayRowKind.Clipboard | DisplayRowKind.Transform | DisplayRowKind.OpenCodeSession | DisplayRowKind.CalendarCreate | DisplayRowKind.Contact | DisplayRowKind.PluginInline | DisplayRowKind.Web => false
     }
 }
 
@@ -703,6 +715,11 @@ priv fn build_actions_for_row(
         DisplayRowKind.OpenCodeSession => build_oc_session_row_actions(row.oc_status)
         DisplayRowKind.CalendarCreate => build_calendar_create_root_actions()
         DisplayRowKind.Contact => build_contact_actions_flags(platform, contact_capability(ContactPresence { email: row.contact_has_email, phone: row.contact_has_phone }), true)
+        DisplayRowKind.Web => if row.url.len() > 0 {
+            [act_make(RowActionKind.CopyResult, "Copy Answer", "doc.on.doc", "↵"), act_make(RowActionKind.OpenUrl, "Open Result", "safari", "⌘↵")]
+        } else {
+            [act_make(RowActionKind.CopyResult, "Copy Answer", "doc.on.doc", "↵")]
+        }
     }
     if row_can_pin(row) {
         let is_pin = OverrideStore.is_pinned(overrides, row.uri_key)
@@ -765,5 +782,6 @@ priv fn row_primary_label(row: DisplayRow) -> str {
         DisplayRowKind.Contact => "Open"
         DisplayRowKind.OpenCodeSession => "Steer"
         DisplayRowKind.CalendarCreate => "Review Event"
+        DisplayRowKind.Web => "Copy"
     }
 }

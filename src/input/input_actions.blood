@@ -72,7 +72,7 @@ priv fn app_copy_shortcut_action(st: LauncherState, shift: bool) -> Option<RowAc
                     DisplayRowKind.Calc | DisplayRowKind.Convert | DisplayRowKind.Stock | DisplayRowKind.Color
                         | DisplayRowKind.DateTime | DisplayRowKind.Dictionary | DisplayRowKind.Timer
                         | DisplayRowKind.BrowserTab | DisplayRowKind.Clipboard | DisplayRowKind.Transform
-                        | DisplayRowKind.CalendarCreate | DisplayRowKind.PluginInline => .Some(RowActionKind.CopyResult)
+                        | DisplayRowKind.CalendarCreate | DisplayRowKind.PluginInline | DisplayRowKind.Web => .Some(RowActionKind.CopyResult)
                     DisplayRowKind.Command => act_when(shift, RowActionKind.CopyResult)
                     DisplayRowKind.Snippet => .Some(RowActionKind.CopySnippet)
                     DisplayRowKind.Extension => act_when(shift, RowActionKind.CopyName)

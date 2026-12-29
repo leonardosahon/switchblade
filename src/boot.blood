@@ -175,11 +175,13 @@ pub fn app_boot(host: HostHandle, args: Vec<str>, options: CliOptions, reuse_hos
         let raw = load_clipboard_tsv_raw(home)
         if raw.len() > 0 { ClipboardHistory.decode_tsv(raw) } else { ClipboardHistory.new() }
     }
+    let locale_raw = if offscreen { "-\tUS" } else { host_weather_locale() }
+    let user_locale = locale_from_host(locale_raw)
     let weather = WeatherState.new()
     if offscreen {
         weather.units = options.proof_weather_units
     } else {
-        WeatherState.apply_prefs(mut weather, load_weather_prefs_tsv(home), host_weather_locale())
+        WeatherState.apply_prefs(mut weather, load_weather_prefs_tsv(home), locale_raw)
         let cached_wx = load_weather_cache_tsv(home)
         if cached_wx.len() > 0 { WeatherState.restore_cache(mut weather, cached_wx) }
     }
@@ -234,6 +236,7 @@ pub fn app_boot(host: HostHandle, args: Vec<str>, options: CliOptions, reuse_hos
             custom_roots,
             win_env,
             tz_offset_s: host_tz_offset_s(),
+            locale: user_locale,
             headless_daemon: options.headless_daemon,
             allow_private: options.allow_private,
             dev_mode,

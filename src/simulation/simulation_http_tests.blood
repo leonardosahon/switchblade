@@ -217,8 +217,8 @@ priv fn sim_http_next_rng(mut rng: u64) -> u64 {
 }
 
 priv fn sim_http_assert_router_invariants(http: HttpRouter) {
-    // At most one slot each: Weather, WeatherSuggest, RatesFiat, RatesCrypto, Stock, Translate.
-    assert http.active.len() <= 6
+    // At most one slot each: Weather, WeatherSuggest, RatesFiat, RatesCrypto, Stock, Translate, WebSearch.
+    assert http.active.len() <= 7
     for i in 0..http.active.len() {
         let id = http.active[i].req_id
         assert id != 0
@@ -527,6 +527,58 @@ test "http sim seeded fault injection keeps HttpRouter bounded and drains cleanl
             assert !st.live.rates.fiat_in_flight && !st.live.rates.crypto_in_flight
             assert st.live.http.fiat_started_ns == 0 && st.live.http.crypto_started_ns == 0
         }
+    } }
+}
+
+test "headless web search debounces, requests DuckDuckGo Lite, and adds an inline answer row" {
+    provide { std.sys.Host, HttpSimStore, AppTest } { provide { Http.Sim, Clipboard.None, Windows.None, Apps.None } {
+        let host = HostHandle { raw: 0 }
+        let st = test_launcher(ViewMode.Root, false)
+        st.visible = true
+        st.platform = Platform.MacOS
+        st.catalog.cat = CatalogIndex.demo()
+        st.catalog.cmds = builtin_commands()
+        let vs = LauncherViewState.new()
+        let html = "<table><tr><td><a href=\"//duckduckgo.com/l/?uddg=https%3A%2F%2Fblood-lang.org%2F&amp;rut=x\" class='result-link'>Blood: a stupidly fast language</a></td></tr><tr><td class='result-snippet'>A <b>stupidly</b> fast language &amp; runtime.</td></tr></table>"
+
+        app_set_query_plain(mut st, "what is blood programming language")
+        app_rebuild_rows(mut st, host)
+        assert st.live.web.status is WebSearchStatus.Pending && st.live.web.due_ns > 0
+        let due = st.live.web.due_ns
+        app_web_tick(mut st, host, due - 1)
+        assert st.live.web.status is WebSearchStatus.Pending && HttpSimControl.requests().len() == 0
+        app_web_tick(mut st, host, due)
+        assert st.live.web.status is WebSearchStatus.Loading && st.live.http.web.active
+        let reqs = HttpSimControl.requests()
+        assert reqs.len() == 1 && reqs[0].method == "GET"
+        assert reqs[0].url == "https://lite.duckduckgo.com/lite/?q=what%20is%20blood%20programming%20language"
+
+        HttpSimControl.push_event(sim_http_resp(reqs[0].req_id, 200, html, 0), false)
+        app_http_on_ready(mut st, mut vs, host, 2_000)
+        assert st.live.web.status is WebSearchStatus.Ready && !st.live.http.web.active
+        assert st.live.web.answer.url == "https://blood-lang.org/"
+        let web_rows: u64 = 0
+        let found: bool = false
+        for r in st.rows {
+            if r.kind is DisplayRowKind.Web {
+                web_rows = web_rows + 1
+                assert r.title == "Blood: a stupidly fast language"
+                assert r.subtitle == "A stupidly fast language & runtime.  ·  DuckDuckGo"
+                assert r.copy_text == "A stupidly fast language & runtime."
+                assert r.answer_from == "DuckDuckGo" && r.url == "https://blood-lang.org/"
+                found = true
+            }
+        }
+        assert web_rows == 1 && found
+
+        // Editing the query cancels the old in-flight state, and switching to an ordinary query clears the answer.
+        app_set_query_plain(mut st, "what is another question here")
+        app_rebuild_rows(mut st, host)
+        assert st.live.web.status is WebSearchStatus.Pending && st.live.web.answer.title.len() == 0
+        app_set_query_plain(mut st, "safari")
+        app_rebuild_rows(mut st, host)
+        app_web_tick(mut st, host, 9_000)
+        assert st.live.web.status is WebSearchStatus.Idle && st.live.web.due_ns == 0
     } }
 }
 

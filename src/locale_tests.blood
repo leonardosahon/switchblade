@@ -1,0 +1,60 @@
+/// Tests for locale detection, locale-derived default currency, and localized date/time answers.
+namespace switchblade
+
+priv fn lt_title(query: str, rates: RateTable, currency: str) -> str {
+    if eval_convert_with(query, rates, currency) is .Some(ans) { ans.title } else { "none" }
+}
+
+test "locale parsing maps regions to currencies and 12/24-hour date styles" {
+    let ng = locale_from_host("-\tNG")
+    assert ng.country == "NG" && ng.currency == "NGN" && ng.date_order is DateOrder.Dmy && ng.hour_24
+    let ng_env = locale_from_host("-\ten_NG.UTF-8")
+    assert ng_env.country == "NG" && ng_env.currency == "NGN"
+    let us = locale_from_host("F\tUS")
+    assert us.country == "US" && us.currency == "USD" && us.date_order is DateOrder.Mdy && !us.hour_24
+    let de = locale_from_host("-\tde_DE.UTF-8")
+    assert de.country == "DE" && de.currency == "EUR" && de.date_order is DateOrder.Dmy && de.hour_24
+    let jp = locale_from_host("-\tja_JP.UTF-8")
+    assert jp.country == "JP" && jp.currency == "JPY" && jp.date_order is DateOrder.Ymd && jp.hour_24
+    let missing = locale_from_host("-\t")
+    assert missing.country == "US" && missing.currency == "USD" && missing.date_order is DateOrder.Mdy
+    assert locale_region_from("en_us.UTF-8") == "US" && locale_region_from("POSIX") == ""
+}
+
+test "explicit default currency overrides the locale default" {
+    let ng = locale_from_host("-\tNG")
+    let fresh = OverrideStore.new()
+    assert effective_default_currency(fresh, ng) == "NGN"
+    let chosen = OverrideStore { default_currency: "USD", default_currency_set: true, ..OverrideStore.new() }
+    assert effective_default_currency(chosen, ng) == "USD"
+    let back = OverrideStore.decode_tsv(OverrideStore.encode_tsv(chosen))
+    assert back.default_currency == "USD" && back.default_currency_set
+    assert effective_default_currency(back, ng) == "USD"
+}
+
+test "Nigerian locale converts $1 to naira with the symbol and uses explicit targets" {
+    let ng = locale_from_host("-\tNG")
+    let dc = effective_default_currency(OverrideStore.new(), ng)
+    let rates = RateTable.demo()
+    // No live NGN row yet: the locale reference scale still previews naira.
+    assert lt_title("$1", rates, dc) == "₦1,538.46"
+    let with_ngn = RateTable { extra_fiat: [ExtraFiatRate { code: "NGN", usd_per: 0.00065 }], ..RateTable.demo() }
+    assert lt_title("$1", with_ngn, dc) == "₦1,538.46"
+    assert lt_title("$1 to NGN", with_ngn, dc) == "₦1,538.46"
+    assert lt_title("$1 to GBP", with_ngn, dc) == "£0.79"
+    assert lt_title("₦1538.46 to USD", with_ngn, dc) == "$1.00"
+    assert lt_title("50€ in $", with_ngn, dc) == "$54.00"
+}
+
+test "date and time answers follow the locale date order and 24-hour clock" {
+    let ng = locale_from_host("-\tNG")
+    let ts = eval_datetime_with_locale("1700000000", 1795608000, -28800, .None, ng)
+    assert ts is .Some(DateTimeAnswer { title: "Tue 14 Nov 2023 14:13:20", subtitle: "2023-11-14 22:13:20 UTC  ·  3y ago", .. })
+    let tokyo = eval_datetime_with_locale("time in tokyo", 1795608000, -28800, .None, ng)
+    assert tokyo is .Some(DateTimeAnswer { title: "21:00  ·  Wed 25 Nov", copy_text: "21:00, Wed 25 Nov, 2026", .. })
+    let day = eval_datetime_with_locale("today + 14 days", 1795608000, -28800, .None, ng)
+    assert day is .Some(DateTimeAnswer { title: "Wed 9 Dec 2026", copy_text: "2026-12-09", .. })
+    // US keeps its existing month-first, 12-hour formatting.
+    let us = eval_datetime_with_locale("time in tokyo", 1795608000, -28800, .None, locale_from_host("F\tUS"))
+    assert us is .Some(DateTimeAnswer { title: "9:00 PM  ·  Wed Nov 25", .. })
+}

@@ -159,7 +159,6 @@ priv fn ctl_row_kind_name(k: DisplayRowKind) -> str {
         DisplayRowKind.Transform => "transform", DisplayRowKind.OpenCodeSession => "opencode_session", DisplayRowKind.Contact => "contact",
         DisplayRowKind.CalendarCreate => "calendar_create",
         DisplayRowKind.PluginInline => "plugin_inline",
-        DisplayRowKind.Web => "web",
     }
 }
 

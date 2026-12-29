@@ -187,7 +187,6 @@ pub struct LiveWidgetsState {
     pub oc_sessions_fetched_ns: u64 = 0
     pub http: HttpRouter = HttpRouter {}
     pub rates: RatesState = RatesState {}
-    pub web: WebSearchState = WebSearchState {}
     /// AI command runs: the background paste run and the Ask AI thread a result view set aside.
     pub ai: AiRunState = AiRunState {}
     pub chat_ctx_dismissed: bool = false

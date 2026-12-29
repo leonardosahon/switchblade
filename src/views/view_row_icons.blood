@@ -143,8 +143,7 @@ priv fn row_jewel_ink(row: DisplayRow) -> Ink {
         | DisplayRowKind.Emoji
         | DisplayRowKind.Transform
         | DisplayRowKind.Color
-        | DisplayRowKind.Contact
-        | DisplayRowKind.Web => Ink.Accent
+        | DisplayRowKind.Contact => Ink.Accent
     }
 }
 

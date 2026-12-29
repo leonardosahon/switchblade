@@ -197,7 +197,7 @@ priv fn app_exec_root_action(mut st: LauncherState, mut vs: LauncherViewState, h
             let qid = st.rows[row_idx].quicklink_id
             let qtakes = st.rows[row_idx].quicklink_takes_arg
             let rurl = st.rows[row_idx].url.clone()
-            if (rkind is DisplayRowKind.Stock || rkind is DisplayRowKind.Web) && rurl.len() > 0 {
+            if rkind is DisplayRowKind.Stock && rurl.len() > 0 {
                 open_url(rurl)
                 st.panel.reset_to_root_on_show = true
                 app_hide(mut st, host)
@@ -596,7 +596,6 @@ priv fn app_build_root_query_ctx(
         tz_offset_s,
         locale: st.rt.locale.clone(),
         default_currency: effective_default_currency(st.overrides, st.rt.locale),
-        web_answer: if st.live.web.answer_for(st.query) { st.live.web.answer.clone() } else { WebAnswer {} },
         dt_target_tz_offset_s: dt_query_target_offset_s(query, now_s, tz_offset_s),
         platform,
         limit,

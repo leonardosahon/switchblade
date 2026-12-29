@@ -5,7 +5,6 @@ namespace switchblade
 priv const WEB_SEARCH_DEBOUNCE_NS: u64 = 350_000_000
 priv const WEB_SEARCH_TITLE_MAX: u64 = 220
 priv const WEB_SEARCH_SNIPPET_MAX: u64 = 420
-priv const WEB_SEARCH_URL_MAX: u64 = 1024
 
 @derive(Eq, Copy)
 pub enum WebSearchStatus {
@@ -45,17 +44,40 @@ pub fn web_search_query_eligible(query: str) -> bool {
     }
     let words: u64 = std.text.split_whitespace(q).len()
     if words < 3 { return false }
-    let prefixes: [str; 19] = [
+    let prefixes: [str; 21] = [
         "what is ", "what are ", "what was ", "what does ", "what do ",
         "who is ", "who was ", "who are ", "when is ", "when was ",
         "where is ", "where are ", "why is ", "why does ", "why do ",
         "how is ", "how do ", "how does ", "how to ",
+        "capital of ", "capital city of ",
     ]
     for p in prefixes {
         if std.text.starts_with(q, p) { return true }
     }
     if q.byte(q.len() - 1) == '?' { return true }
     std.text.starts_with(q, "define ") || std.text.starts_with(q, "explain ") || std.text.starts_with(q, "meaning of ")
+}
+
+/// The place named in a "capital of X" question, when the query asks for one.
+pub fn web_search_capital_subject(query: str) -> Option<str> {
+    let raw = std.text.lower(std.text.trim(query))
+    if raw.len() == 0 { return .None }
+    let last = raw.byte(raw.len() - 1)
+    let q = if last == '?' || last == '.' { std.text.trim(raw[0..raw.len() - 1].clone()) } else { raw.clone() }
+    let prefixes: [str; 5] = [
+        "what is the capital city of ",
+        "what is the capital of ",
+        "what's the capital of ",
+        "capital city of ",
+        "capital of ",
+    ]
+    for p in prefixes {
+        if std.text.starts_with(q, p) {
+            let subj = std.text.trim(q[p.len()..q.len()].clone())
+            if subj.len() > 0 { return .Some(subj) }
+        }
+    }
+    .None
 }
 
 /// The copyable answer text for a result: the snippet when present, otherwise the title.
@@ -77,95 +99,171 @@ pub fn WebSearchState.answer_for(w: WebSearchState, query: str) -> bool {
 }
 
 
-/// Strip HTML tags from a small fragment and decode entities/whitespace, bounded to `cap` bytes.
-priv fn web_clean_fragment(raw: str, cap: u64) -> str {
+/// Collapse whitespace and cap a plain text fragment on a UTF-8 boundary, preferring a word break.
+priv fn web_collapse_ws(raw: str, cap: u64) -> str {
     let out = std.bytes.Bytes.with_capacity(raw.len())
-    let in_tag = false
+    let prev_space = true
+    for i: u64 in 0..raw.len() {
+        let b = raw.byte(i)
+        if b == ' ' || b == '\n' || b == '\r' || b == '\t' {
+            if !prev_space { out.push_byte(' '); prev_space = true }
+        } else {
+            out.push_byte(b)
+            prev_space = false
+        }
+    }
+    let s = std.text.trim(bytes_into_str(out))
+    if s.len() <= cap { return s.clone() }
+    let cut = cap
+    while cut > 0 && !std.text.is_char_boundary(s, cut) { cut = cut - 1 }
+    let word = cut
+    while word > 0 && s.byte(word - 1) != ' ' { word = word - 1 }
+    if word > cap / 2 { std.text.trim(s[0..word].clone()) } else { s[0..cut].clone() }
+}
+
+/// Strip wiki markup, HTML tags and comments from a short infobox value.
+priv fn web_clean_plain_text(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
     let i: u64 = 0
     while i < raw.len() {
         let b = raw.byte(i)
         if b == '<' {
-            in_tag = true
-        } else if b == '>' && in_tag {
-            in_tag = false
-        } else if !in_tag {
+            let close = std.text.find_sub_in(raw, i, raw.len(), ">") ?? raw.len()
+            i = close + 1
+        } else if b == '{' && i + 1 < raw.len() && raw.byte(i + 1) == '{' {
+            let depth: u64 = 1
+            i = i + 2
+            while i < raw.len() && depth > 0 {
+                if i + 1 < raw.len() && raw.byte(i) == '{' && raw.byte(i + 1) == '{' {
+                    depth = depth + 1
+                    i = i + 2
+                } else if i + 1 < raw.len() && raw.byte(i) == '}' && raw.byte(i + 1) == '}' {
+                    depth = depth - 1
+                    i = i + 2
+                } else {
+                    i = i + 1
+                }
+            }
+        } else {
             out.push_byte(b)
+            i = i + 1
         }
-        i = i + 1
     }
-    lp_html_decode(bytes_into_str(out), cap)
+    let s = bytes_into_str(out)
+    let no_bold = std.text.replace(std.text.replace(s, "'''", ""), "''", "")
+    web_collapse_ws(no_bold, 120)
 }
 
-/// Find the first of two markup spellings from `from`; returns `(position, needle_len)`.
-priv fn web_find_attr(raw: str, from: u64, single: str, double: str) -> Option<(u64, u64)> {
-    let a = std.text.find_sub_in(raw, from, raw.len(), single)
-    let b = std.text.find_sub_in(raw, from, raw.len(), double)
-    if a is .Some(pa) {
-        if b is .Some(pb) {
-            return if pa <= pb { .Some((pa, single.len())) } else { .Some((pb, double.len())) }
+/// Extract the display text and link target from a short wiki value such as `[[Ikeja]]`.
+priv fn web_wiki_link_value(raw: str) -> (str, str) {
+    let lo = std.text.find_sub_in(raw, 0, raw.len(), "[[")
+    if lo is .Some(open) {
+        let start = open + 2
+        let close = std.text.find_sub_in(raw, start, raw.len(), "]]") ?? raw.len()
+        if close < raw.len() {
+            let inner = raw[start..close].clone()
+            let bar = std.text.find_sub_in(inner, 0, inner.len(), "|")
+            let target_raw = if bar is .Some(p) { inner[0..p].clone() } else { inner.clone() }
+            let display_raw = if bar is .Some(p) { inner[(p + 1)..inner.len()].clone() } else { inner.clone() }
+            let hash = std.text.find_sub_in(target_raw, 0, target_raw.len(), "#") ?? target_raw.len()
+            let target = web_clean_plain_text(target_raw[0..hash].clone())
+            let display = web_clean_plain_text(display_raw)
+            if display.len() > 0 && target.len() > 0 { return (display, target) }
         }
-        return .Some((pa, single.len()))
     }
-    if b is .Some(pb) { return .Some((pb, double.len())) }
+    let plain = web_clean_plain_text(raw)
+    (plain.clone(), plain)
+}
+
+/// Read the capital from a Wikipedia infobox (`capital` or `seat_type = Capital` + `seat`).
+priv fn web_capital_from_wikitext(wt: str) -> Option<(str, str)> {
+    let has_capital_seat = false
+    let seat_val = ""
+    for raw_line in std.text.split(wt, "\n") {
+        let line = std.text.trim(raw_line)
+        if !std.text.starts_with(line, "|") { continue }
+        if std.text.find_sub_in(line, 0, line.len(), "=") is .Some(eq) {
+            if eq <= 1 { continue }
+            let key = std.text.lower(std.text.trim(line[1..eq].clone()))
+            let val = std.text.trim(line[(eq + 1)..line.len()].clone())
+            if key == "capital" {
+                if val.len() > 0 {
+                    let (display, target) = web_wiki_link_value(val)
+                    if display.len() > 0 { return .Some((display, target)) }
+                }
+            } else if key == "seat_type" {
+                let low = std.text.lower(val)
+                if std.text.find_sub_in(low, 0, low.len(), "capital") is .Some { has_capital_seat = true }
+            } else if key == "seat" {
+                if val.len() > 0 { seat_val = val.clone() } else { seat_val = "" }
+            }
+        }
+    }
+    if has_capital_seat && seat_val.len() > 0 {
+        let (display, target) = web_wiki_link_value(seat_val)
+        if display.len() > 0 { return .Some((display, target)) }
+    }
     .None
 }
 
-/// Resolve a DuckDuckGo Lite result href (usually a `/l/?uddg=` redirect) to its destination URL.
-priv fn web_decode_result_url(href: str) -> str {
-    let clean = lp_html_decode(href, WEB_SEARCH_URL_MAX)
-    if clean.len() == 0 { return "" }
-    let uddg = std.text.find_sub_in(clean, 0, clean.len(), "uddg=")
-    let out: str = if uddg is .Some(p) {
-        let start = p + 5
-        let end = std.text.find_sub_in(clean, start, clean.len(), "&") ?? clean.len()
-        percent_decode_forgiving(clean[start..end].clone(), false)
-    } else if std.text.starts_with(clean, "//") {
-        "https:$clean"
-    } else if std.text.starts_with(clean, "/") {
-        "https://duckduckgo.com$clean"
-    } else {
-        clean
+priv fn web_wiki_url(title: str) -> str {
+    let spaced = std.text.replace(title, " ", "_")
+    let enc = http_url_encode(spaced)
+    if enc.len() == 0 { "" } else { "https://en.wikipedia.org/wiki/$enc" }
+}
+
+priv fn web_json_pages(root: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    let qv = json_get(root, "query") ?? return out
+    let pages = match json_get(qv, "pages") {
+        .Some(std.json.Value.List { items }) => items,
+        _ => return out,
     }
-    if out.len() == 0 || out.len() > WEB_SEARCH_URL_MAX { return "" }
-    if !std.text.starts_with(out, "https://") && !std.text.starts_with(out, "http://") { return "" }
+    for i: u64 in 0..pages.len() { out.push(pages[i].clone()) }
+    out.sort_by(|a: std.json.Value, b: std.json.Value| -> std.Ordering {
+        std.Ord.cmp(json_u64(a, "index", 9_999_999), json_u64(b, "index", 9_999_999))
+    })
     out
 }
 
-/// Extract the first result title, snippet, and destination URL from a DuckDuckGo Lite HTML page.
-pub fn web_search_parse_html(raw: str) -> Option<WebAnswer> {
+priv fn web_page_content(p: std.json.Value) -> str {
+    if json_get(p, "revisions") is .Some(std.json.Value.List { items }) && items.len() > 0 {
+        let rev = items[0].clone()
+        if json_get(rev, "slots") is .Some(slots) {
+            if json_get(slots, "main") is .Some(main) { return json_str(main, "content") }
+        }
+    }
+    ""
+}
+
+/// Parse a Wikipedia generator-search JSON response into the inline answer row.
+pub fn web_search_parse_wikipedia(raw: str, capital: bool) -> Option<WebAnswer> {
     if raw.len() == 0 { return .None }
-    let (marker, marker_len) = web_find_attr(raw, 0, "class='result-link'", "class=\"result-link\"") ?? return .None
-    let anchor: u64 = marker
-    while anchor > 0 && !std.text.matches_at(raw, anchor - 1, "<a ") && !std.text.matches_at(raw, anchor - 1, "<a\n") {
-        anchor = anchor - 1
+    let root = json_parse(raw) ?? return .None
+    let pages = web_json_pages(root)
+    if pages.len() == 0 { return .None }
+    if capital {
+        for i: u64 in 0..pages.len() {
+            let p = pages[i].clone()
+            let wt = web_page_content(p)
+            if wt.len() == 0 { continue }
+            if web_capital_from_wikitext(wt) is .Some((display, target)) {
+                let page_title = web_collapse_ws(json_str(p, "title"), WEB_SEARCH_TITLE_MAX)
+                let title = web_collapse_ws(display, WEB_SEARCH_TITLE_MAX)
+                if title.len() == 0 { continue }
+                let snippet = if page_title.len() > 0 { web_collapse_ws("Capital of $page_title", WEB_SEARCH_SNIPPET_MAX) } else { "Capital city" }
+                let url = web_wiki_url(target)
+                return .Some(WebAnswer { title, snippet, url, source: "Wikipedia" })
+            }
+        }
     }
-    let href_mark = std.text.find_sub_in(raw, anchor, marker + marker_len, "href=") ?? return .None
-    let q_at = std.text.skip_bytes(raw, href_mark + 5, std.text.is_ascii_space)
-    if q_at >= raw.len() { return .None }
-    let quote = raw.byte(q_at)
-    if quote != '"' && quote != '\'' { return .None }
-    let href_start = q_at + 1
-    let href_end: u64 = loop (i: u64 = href_start) {
-        if i >= raw.len() { break i }
-        if raw.byte(i) == quote { break i }
-        continue(i + 1)
-    }
-    if href_end >= raw.len() { return .None }
-    let url = web_decode_result_url(raw[href_start..href_end].clone())
-    let title_open = std.text.find_sub_in(raw, marker + marker_len, raw.len(), ">") ?? return .None
-    let title_start = title_open + 1
-    let title_end = std.text.find_sub_in(raw, title_start, raw.len(), "</a>") ?? return .None
-    let title = web_clean_fragment(raw[title_start..title_end].clone(), WEB_SEARCH_TITLE_MAX)
+    let p = pages[0].clone()
+    let title = web_collapse_ws(json_str(p, "title"), WEB_SEARCH_TITLE_MAX)
     if title.len() == 0 { return .None }
-    let snippet: str = if web_find_attr(raw, title_end, "class='result-snippet'", "class=\"result-snippet\"") is .Some((sm, sm_len)) {
-        let snip_open = std.text.find_sub_in(raw, sm + sm_len, raw.len(), ">") ?? raw.len()
-        if snip_open < raw.len() {
-            let snip_start = snip_open + 1
-            let snip_end = std.text.find_sub_in(raw, snip_start, raw.len(), "</td>") ?? raw.len()
-            web_clean_fragment(raw[snip_start..snip_end].clone(), WEB_SEARCH_SNIPPET_MAX)
-        } else { "" }
-    } else { "" }
-    .Some(WebAnswer { title, snippet, url, source: "DuckDuckGo" })
+    let extract = json_str(p, "extract")
+    let snippet = if extract.len() > 0 { web_collapse_ws(extract, WEB_SEARCH_SNIPPET_MAX) } else { "" }
+    let url = web_wiki_url(title)
+    .Some(WebAnswer { title, snippet, url, source: "Wikipedia" })
 }
 
 /// Encode a successful result or an error into the internal `OK\t...` / `ERR\t...` wire record.
@@ -185,7 +283,7 @@ pub fn web_search_parse_record(raw: str) -> (bool, WebAnswer) {
     let title = if cols.len() > 1 { cols[1].clone() } else { "" }
     let snippet = if cols.len() > 2 { cols[2].clone() } else { "" }
     let url = if cols.len() > 3 { cols[3].clone() } else { "" }
-    (true, WebAnswer { title, snippet, url, source: "DuckDuckGo" })
+    (true, WebAnswer { title, snippet, url, source: "Wikipedia" })
 }
 
 /// True when `w` still has an in-flight search for `query`.

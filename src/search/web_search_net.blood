@@ -1,8 +1,8 @@
-/// Async headless web search over the shared HTTP router. Fetches DuckDuckGo Lite HTML for a
+/// Async headless web search over the shared HTTP router. Queries Wikipedia's search API for a
 /// debounced question query and emits an `OK\t<title>\t<snippet>\t<url>` or `ERR` record.
 namespace switchblade
 
-priv const WEB_SEARCH_USER_AGENT: str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+priv const WEB_SEARCH_USER_AGENT: str = "Switchblade/1.0 (https://github.com/anomalyco/switchblade)"
 priv const WEB_SEARCH_TIMEOUT_MS: u64 = 8_000
 priv const WEB_SEARCH_MAX_BYTES: u64 = 262_144
 
@@ -15,16 +15,26 @@ pub struct WebSearchNetState {
 }
 
 priv fn web_search_net_spec(query: str) -> HttpSpec {
-    let enc = http_url_encode(std.text.trim(query))
+    let subj = web_search_capital_subject(query)
+    let term = match subj {
+        .Some(place) => place,
+        .None => std.text.trim(query),
+    }
+    let enc = http_url_encode(term)
+    let url = if subj is .Some {
+        "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=$enc&gsrlimit=3&prop=revisions%7Cextracts&exintro=1&explaintext=1&exsentences=2&rvprop=content&rvsection=0&rvslots=main&format=json&formatversion=2"
+    } else {
+        "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=$enc&gsrlimit=1&prop=extracts&exintro=1&explaintext=1&exsentences=2&format=json&formatversion=2"
+    }
     HttpSpec {
         method: "GET",
-        url: "https://lite.duckduckgo.com/lite/?q=$enc",
+        url,
         flags: 0,
         timeout_ms: WEB_SEARCH_TIMEOUT_MS,
         max_bytes: WEB_SEARCH_MAX_BYTES,
         headers: [
             HttpHeader { name: "User-Agent", value: WEB_SEARCH_USER_AGENT },
-            HttpHeader { name: "Accept", value: "text/html" },
+            HttpHeader { name: "Accept", value: "application/json" },
             HttpHeader { name: "Accept-Language", value: "en-US,en;q=0.9" },
         ],
     }
@@ -70,7 +80,8 @@ priv fn web_search_net_on_event(mut http: HttpRouter, seq: u64, ev: HttpEvent) -
             http.web.req_id = 0
             if ev.status >= 200 && ev.status < 300 && (ev.rflags & HTTP_RFLAG_TRUNCATED) == 0 {
                 if (try std.bytes.to_str(ev.body.view_of())).ok() is .Some(raw) {
-                    if web_search_parse_html(raw) is .Some(ans) {
+                    let capital = web_search_capital_subject(http.web.query) is .Some
+                    if web_search_parse_wikipedia(raw, capital) is .Some(ans) {
                         return .Some(web_search_encode_ok(ans))
                     }
                 }

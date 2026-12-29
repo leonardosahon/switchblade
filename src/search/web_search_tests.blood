@@ -1,4 +1,4 @@
-/// Tests for headless web search eligibility, Wikipedia parsing, and wire records.
+/// Tests for headless web search eligibility, Bing RSS parsing, and wire records.
 namespace switchblade
 
 test "web query eligibility accepts short factual questions and ignores apps, math and conversions" {
@@ -6,46 +6,25 @@ test "web query eligibility accepts short factual questions and ignores apps, ma
     assert web_search_query_eligible("  Who is Ada Lovelace?  ")
     assert web_search_query_eligible("how do vaccines work?")
     assert web_search_query_eligible("what is the capital of Nigeria?")
-    assert web_search_query_eligible("capital of lagos")
     for q in ["safari", "what", "what is x", "24 * 60", "$1 to NGN", "50€ in $", "src/main.blood", "what is a\nline break"] {
         assert !web_search_query_eligible(q)
     }
 }
 
-test "capital questions expose the place they ask about" {
-    assert web_search_capital_subject("what is the capital of lagos") is .Some("lagos")
-    assert web_search_capital_subject("  What is the capital city of France? ") is .Some("france")
-    assert web_search_capital_subject("capital of Nigeria") is .Some("nigeria")
-    assert web_search_capital_subject("capital city of Japan.") is .Some("japan")
-    assert web_search_capital_subject("what is blood language") is .None
-}
-
-test "Wikipedia search responses parse into answers and infobox capitals" {
-    let normal = "{\"query\":{\"pages\":[{\"title\":\"Blood language\",\"index\":1,\"extract\":\"Blood is a fast  language.\\nIt has a standard library.\"}]}}"
-    let ans = web_search_parse_wikipedia(normal, false) ?? { assert false; WebAnswer {} }
-    assert ans.title == "Blood language"
-    assert ans.snippet == "Blood is a fast language. It has a standard library."
-    assert ans.url == "https://en.wikipedia.org/wiki/Blood_language"
-    assert ans.source == "Wikipedia"
-
-    let capital = "{\"query\":{\"pages\":[{\"title\":\"Lagos State\",\"index\":2,\"extract\":\"A state in Nigeria.\",\"revisions\":[{\"slots\":{\"main\":{\"content\":\"{{Infobox settlement\\n| seat_type = [[List of Nigerian state capitals|Capital]]\\n| seat = [[Ikeja]]\\n\"}}}]},{\"title\":\"Lagos\",\"index\":1,\"extract\":\"A city.\",\"revisions\":[{\"slots\":{\"main\":{\"content\":\"{{Infobox settlement\\n| seat_type = \\n| seat = \\n\"}}}]}]}}"
-    let cap = web_search_parse_wikipedia(capital, true) ?? { assert false; WebAnswer {} }
-    assert cap.title == "Ikeja"
-    assert cap.snippet == "Capital of Lagos State"
-    assert cap.url == "https://en.wikipedia.org/wiki/Ikeja"
-    assert cap.source == "Wikipedia"
-
-    let direct = "{\"query\":{\"pages\":[{\"title\":\"California\",\"index\":1,\"revisions\":[{\"slots\":{\"main\":{\"content\":\"{{Infobox\\n| capital = [[Sacramento, California|Sacramento]]\\n\"}}}]}]}}"
-    let dir = web_search_parse_wikipedia(direct, true) ?? { assert false; WebAnswer {} }
-    assert dir.title == "Sacramento" && dir.url == "https://en.wikipedia.org/wiki/Sacramento%2C_California"
-
-    assert web_search_parse_wikipedia("<html><body>no results</body></html>", false) is .None
-    assert web_search_parse_wikipedia("", false) is .None
-    assert web_search_parse_wikipedia("{\"error\":{\"code\":\"cirrussearch-too-busy-error\"}}", false) is .None
+test "Bing RSS parses the first organic result with decoded redirect and entities" {
+    let rss = "<rss><channel><item><title>What is <b>Blood</b>? A new programming language &#183; Blood School</title><link>https://blood.school/what-is-blood/</link><description>Blood is a &amp; fast programming language &lt;runtime&gt;.</description></item><item><title>Second</title><link>https://example.com/</link><description>Other</description></item></channel></rss>"
+    let ans = web_search_parse_rss(rss) ?? { assert false; WebAnswer {} }
+    assert ans.title == "What is Blood? A new programming language · Blood School"
+    assert ans.snippet == "Blood is a & fast programming language <runtime>."
+    assert ans.url == "https://blood.school/what-is-blood/"
+    assert ans.source == "Bing"
 
     let rec = web_search_encode_ok(ans)
     let (ok, back) = web_search_parse_record(rec)
     assert ok && back.title == ans.title && back.snippet == ans.snippet && back.url == ans.url
+    assert back.source == "Bing"
     let (bad, empty) = web_search_parse_record("ERR\tUnavailable\n")
-    assert !bad && empty.title.len() == 0 && ans.copy_text() == "Blood is a fast language. It has a standard library."
+    assert !bad && empty.title.len() == 0 && ans.copy_text() == "Blood is a & fast programming language <runtime>."
+    assert web_search_parse_rss("<html><body>no results</body></html>") is .None
+    assert web_search_parse_rss("") is .None
 }

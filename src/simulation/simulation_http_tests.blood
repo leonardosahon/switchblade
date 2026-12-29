@@ -530,7 +530,7 @@ test "http sim seeded fault injection keeps HttpRouter bounded and drains cleanl
     } }
 }
 
-test "headless web search debounces, requests Wikipedia, and adds an inline answer row" {
+test "headless web search debounces, requests Bing RSS, and adds an inline answer row" {
     provide { std.sys.Host, HttpSimStore, AppTest } { provide { Http.Sim, Clipboard.None, Windows.None, Apps.None } {
         let host = HostHandle { raw: 0 }
         let st = test_launcher(ViewMode.Root, false)
@@ -539,7 +539,7 @@ test "headless web search debounces, requests Wikipedia, and adds an inline answ
         st.catalog.cat = CatalogIndex.demo()
         st.catalog.cmds = builtin_commands()
         let vs = LauncherViewState.new()
-        let body = "{\"query\":{\"pages\":[{\"title\":\"Blood language\",\"index\":1,\"extract\":\"A stupidly fast language & runtime.\"}]}}"
+        let body = "<rss><channel><item><title>What is Blood? A new programming language</title><link>https://blood.school/what-is-blood/</link><description>Blood is a stupidly fast language &amp; runtime.</description></item></channel></rss>"
 
         app_set_query_plain(mut st, "what is blood programming language")
         app_rebuild_rows(mut st, host)
@@ -551,21 +551,21 @@ test "headless web search debounces, requests Wikipedia, and adds an inline answ
         assert st.live.web.status is WebSearchStatus.Loading && st.live.http.web.active
         let reqs = HttpSimControl.requests()
         assert reqs.len() == 1 && reqs[0].method == "GET"
-        assert reqs[0].url == "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=what%20is%20blood%20programming%20language&gsrlimit=1&prop=extracts&exintro=1&explaintext=1&exsentences=2&format=json&formatversion=2"
+        assert reqs[0].url == "https://www.bing.com/search?q=what%20is%20blood%20programming%20language&setmkt=en-US&setlang=en-US&format=rss"
 
         HttpSimControl.push_event(sim_http_resp(reqs[0].req_id, 200, body, 0), false)
         app_http_on_ready(mut st, mut vs, host, 2_000)
         assert st.live.web.status is WebSearchStatus.Ready && !st.live.http.web.active
-        assert st.live.web.answer.url == "https://en.wikipedia.org/wiki/Blood_language"
+        assert st.live.web.answer.url == "https://blood.school/what-is-blood/"
         let web_rows: u64 = 0
         let found: bool = false
         for r in st.rows {
             if r.kind is DisplayRowKind.Web {
                 web_rows = web_rows + 1
-                assert r.title == "Blood language"
-                assert r.subtitle == "A stupidly fast language & runtime.  ·  Wikipedia"
-                assert r.copy_text == "A stupidly fast language & runtime."
-                assert r.answer_from == "Wikipedia" && r.url == "https://en.wikipedia.org/wiki/Blood_language"
+                assert r.title == "What is Blood? A new programming language"
+                assert r.subtitle == "Blood is a stupidly fast language & runtime.  ·  Bing"
+                assert r.copy_text == "Blood is a stupidly fast language & runtime."
+                assert r.answer_from == "Bing" && r.url == "https://blood.school/what-is-blood/"
                 found = true
             }
         }

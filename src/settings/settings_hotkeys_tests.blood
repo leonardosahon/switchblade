@@ -84,7 +84,7 @@ test "the Hotkeys tab sits after Appearance on macOS, holds the app-wide key set
     assert fixed == [SettingRow.SummonHotkey, SettingRow.CmdTabSwitcher, SettingRow.Hyperkey]
     let rows = settings_hotkey_rows(st)
     let extra = action_keymap_specs_for(Platform.MacOS).len()
-    assert hotkey_bound_count(rows) == 2 && rows.len() == 2 + extra && settings_state_viewport(st).count == 5 + extra
+    assert hotkey_bound_count(rows) == 2 && rows.len() == 1 + extra && settings_state_viewport(st).count == 4 + extra
     assert rows[0].key == "cmd:clipboard" && rows[0].title == "Clipboard" && rows[0].label == "⌘⇧V" && rows[0].kind == "Command" && rows[0].conflict == ""
     assert rows[1].key == "app:/Applications/Ghostty.app" && rows[1].title == "Ghostty" && rows[1].kind == "App" && rows[1].icon_path == "/Applications/Ghostty.app"
     assert settings_summon_conflict(st) == ""
@@ -95,6 +95,49 @@ test "the Hotkeys tab sits after Appearance on macOS, holds the app-wide key set
     app_set_query_plain(mut st, "")
     st.panel.settings.tab = SettingsSection.General
     assert settings_hotkey_rows(st).len() == 0
+}
+
+test "Clipboard's settings row and the Hotkeys tab edit the same shared binding, and removing it updates both" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let host = HostHandle { raw: 0 }
+            let vs = LauncherViewState.new()
+            let st = hk_launcher()
+            st.panel.settings.tab = SettingsSection.Clipboard
+            let rows = settings_state_rows(st)
+            assert rows.len() == 10 && rows[0] == SettingRow.ClipboardHistory && rows[1] == SettingRow.ClipHotkey
+            assert settings_snapshot(st).clip_hotkey == "⌘⇧V" && settings_snapshot(st).clip_hotkey_conflict == ""
+            st.selected = 1
+            let snap = hk_snapshot(mut vs, st)
+            assert snap.audit_warnings.len() == 0 && hk_find(snap, "setting:clip_hotkey") is .Some(UiElement { value: "⌘⇧V", .. })
+
+            // Return opens the recorder for the command's canonical key; ⌥S saves once.
+            app_handle_key(mut st, mut vs, host, KEY_RETURN, 0, 100)
+            assert st.overlay.actions.recording() && st.overlay.actions.rec.key == "cmd:clipboard" && st.overlay.actions.rec.existing == "⌘⇧V"
+            hk_key(mut st, mut vs, host, 's', 1, MOD_ALT, 110)
+            assert !st.overlay.actions.open
+            let saved = OverrideStore.get_hotkey(st.overrides, "cmd:clipboard") ?? hk("", 0, 0, "")
+            assert saved.label == "⌥S" && saved.mods == MOD_ALT
+            assert settings_snapshot(st).clip_hotkey == "⌥S"
+
+            // The Hotkeys tab shows the same row once, still bound, not as an unbound action.
+            st.panel.settings.tab = SettingsSection.Hotkeys
+            let hotkeys = settings_hotkey_rows(st)
+            assert hotkey_bound_count(hotkeys) == 2 && hotkeys[0].key == "cmd:clipboard" && hotkeys[0].label == "⌥S"
+            assert !hotkeys.any(|r: HotkeyListRow| -> bool { r.key == "cmd:clipboard" && r.unbound })
+
+            // ⌘⌫ on the Clipboard tab row removes the same binding the Hotkeys tab lists.
+            st.panel.settings.tab = SettingsSection.Clipboard
+            st.selected = 1
+            app_handle_key(mut st, mut vs, host, KEY_BACKSPACE, MOD_CMD, 200)
+            assert !hk_has_key(st, "cmd:clipboard") && settings_snapshot(st).clip_hotkey == "Not set"
+            st.panel.settings.tab = SettingsSection.Hotkeys
+            let after = settings_hotkey_rows(st)
+            assert hotkey_bound_count(after) == 1
+            let unbound = for r in after { if r.key == "cmd:clipboard" { break r.clone() } } else { HotkeyListRow { key: "", title: "", label: "" } }
+            assert unbound.unbound && unbound.kind == "Action" && unbound.title == "Clipboard"
+        }
+    }
 }
 
 test "a switched-off extension command's hotkey reads Off, and a Bluetooth hotkey names its device" {
@@ -116,7 +159,7 @@ test "conflicting chords show on both rows, on the Summon Hotkey row, in the not
             let st = hk_launcher()
             app_settings_hotkeys_proof(mut st, host, "hotkeys-conflict")
             let rows = settings_hotkey_rows(st)
-            assert hotkey_bound_count(rows) == 4 && rows.len() == 4 + action_keymap_specs_for(Platform.MacOS).len() && hotkey_conflict_count(rows) == 3
+            assert hotkey_bound_count(rows) == 4 && rows.len() == 1 + action_keymap_specs_for(Platform.MacOS).len() && hotkey_conflict_count(rows) == 3
             assert rows[0].title == "Clipboard" && rows[0].conflict == "Switch Window"
             assert rows[1].title == "Emoji" && rows[1].conflict == SUMMON_HOTKEY_TITLE && rows[1].label == "⌥Space"
             assert rows[2].title == "Ghostty" && rows[2].conflict == ""
@@ -239,7 +282,7 @@ test "Linux shows the Hotkeys tab and custom hotkey rows without a Summon Hotkey
     let secs = settings_sections_for(Platform.Linux)
     assert secs.len() == 9 && secs[3] == SettingsSection.Hotkeys
     let rows = settings_hotkey_rows(st)
-    assert hotkey_bound_count(rows) == 3 && rows.len() == 3 + action_keymap_specs_for(Platform.Linux).len() && rows.any(|r: HotkeyListRow| -> bool { r.key == "cmd:emoji" && r.conflict == "" })
+    assert hotkey_bound_count(rows) == 3 && rows.len() == 1 + action_keymap_specs_for(Platform.Linux).len() && rows.any(|r: HotkeyListRow| -> bool { r.key == "cmd:emoji" && r.conflict == "" })
     assert hotkey_item_title(st.catalog.cmds, "app:/usr/share/applications/org.gnome.Calculator.desktop") == "org.gnome.Calculator"
     assert settings_summon_conflict(st) == ""
     assert settings_effective_tab(SettingsSection.Hotkeys, Platform.Linux) == SettingsSection.Hotkeys

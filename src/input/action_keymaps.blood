@@ -1,10 +1,10 @@
 /// Dedicated submodule keymaps: the openable views a user may bind a global shortcut to without
-/// going through Root search. Bindings reuse `OverrideStore.hotkeys` under stable `action:<id>` keys,
-/// so conflict checks, the recorder and overrides.tsv persistence all stay in one place. Nothing is
-/// bound by default.
+/// going through Root search. Bindings reuse the built-in command's own `cmd:<slug>` key in
+/// `OverrideStore.hotkeys`, so Root search, Settings › Hotkeys, action settings tabs, conflict checks,
+/// the recorder and overrides.tsv persistence all share one chord. Nothing is bound by default.
 namespace switchblade
 
-/// Prefix every dedicated action key uses in `OverrideStore.hotkeys`.
+/// Legacy prefix older builds used for dedicated action keys; decoded stores migrate it to `cmd:<slug>`.
 pub const ACTION_KEYMAP_PREFIX: str = "action:"
 
 /// One openable submodule action. Add an entry here and Settings › Hotkeys grows a row for it.
@@ -44,19 +44,59 @@ priv const ACTION_KEYMAP_SPECS: [ActionKeymapSpec; 25] = [
     ActionKeymapSpec { id: "app_icon", action: SystemAction.OpenAppIconStudio, support: PlatformSupport.MacAndWindows },
 ]
 
-/// The override key for dedicated action `id`.
-pub fn action_keymap_key(id: str) -> str {
-    "${ACTION_KEYMAP_PREFIX}${id}"
-}
-
-/// The dedicated action whose override key is `key`, or None for any other kind of hotkey.
-pub fn action_keymap_spec_for_key(key: str) -> Option<ActionKeymapSpec> {
-    if !key.starts_with(ACTION_KEYMAP_PREFIX) { return Option<ActionKeymapSpec>.None }
-    let id = key[ACTION_KEYMAP_PREFIX.len()..key.len()]
+/// The dedicated action named `id`, or None when no action has that id.
+pub fn action_keymap_spec_for_id(id: str) -> Option<ActionKeymapSpec> {
     for spec in ACTION_KEYMAP_SPECS {
         if spec.id == id { return .Some(spec.clone()) }
     }
     .None
+}
+
+/// The canonical override key for dedicated action `id`: its built-in command key (`cmd:<slug>`).
+pub fn action_keymap_key(id: str) -> str {
+    if action_keymap_spec_for_id(id) is .Some(spec) { return action_keymap_cmd_slug(spec) }
+    "${ACTION_KEYMAP_PREFIX}${id}"
+}
+
+/// The dedicated action whose canonical key (or legacy `action:` key) is `key`, or None for any other
+/// kind of hotkey.
+pub fn action_keymap_spec_for_key(key: str) -> Option<ActionKeymapSpec> {
+    if key.starts_with(ACTION_KEYMAP_PREFIX) {
+        let id = key[ACTION_KEYMAP_PREFIX.len()..key.len()]
+        return action_keymap_spec_for_id(id)
+    }
+    for spec in ACTION_KEYMAP_SPECS {
+        if action_keymap_cmd_slug(spec) == key { return .Some(spec.clone()) }
+    }
+    .None
+}
+
+/// Rewrite legacy `action:<id>` hotkeys to their canonical command keys, dropping a legacy duplicate
+/// when the canonical key is already bound. Returns whether anything changed.
+pub fn OverrideStore.migrate_action_hotkeys(mut o: OverrideStore) -> bool {
+    let changed = false
+    let next: Vec<UserHotkey> = []
+    for hk in o.hotkeys {
+        if hk.key.starts_with(ACTION_KEYMAP_PREFIX) {
+            if action_keymap_spec_for_key(hk.key) is .Some(spec) {
+                changed = true
+                let canonical = action_keymap_key(spec.id)
+                let exists = for h in o.hotkeys {
+                    if h.key == canonical { break true }
+                } else { false }
+                let already = for h in next {
+                    if h.key == canonical { break true }
+                } else { false }
+                if !exists && !already {
+                    next.push(UserHotkey { key: canonical, mac_keycode: hk.mac_keycode, mods: hk.mods, label: hk.label.clone() })
+                }
+                continue
+            }
+        }
+        next.push(hk.clone())
+    }
+    o.hotkeys = next
+    changed
 }
 
 /// Every dedicated action supported on `platform`.

@@ -4,9 +4,9 @@
 namespace switchblade
 
 @derive(Eq, Copy)
-pub enum SettingRow { LoginItem, MenuBarIcon, DockIcon, MeetingNotifications, SnippetsAutoExpand, DefaultCurrency, WindowGaps, ScreenShare, ImportLauncher, FilesInSearch, ClipInSearch, LabsHideRowTypes, LabsInlineGhost, Applications, Aliases, FallbackCommands, Appearance, Glass, Accent, UiScale, LabsFocusedSearch, Widgets, AppIcon, SummonHotkey, CmdTabSwitcher, Hyperkey, ClipboardHistory, ClipEnterAction, LinkPreviews, ClipRetention, ClipMaxItems, ClipMaxBytes, ClipIgnoredApps, ClipIgnoredPatterns, ClipIgnoreSecrets, ExtensionsFolder, AiCommandsModel, OpenCodeUrl, OpenCodePassword, OpenCodeCliHint, Accessibility, Camera, Calendar, Contacts, AutoUpdates, CheckUpdates, SendFeedback, LabsExpandMotion, GlassKnobs, LabsGifMode }
+pub enum SettingRow { LoginItem, MenuBarIcon, DockIcon, MeetingNotifications, SnippetsAutoExpand, DefaultCurrency, WindowGaps, ScreenShare, ImportLauncher, FilesInSearch, ClipInSearch, LabsHideRowTypes, LabsInlineGhost, Applications, Aliases, FallbackCommands, Appearance, Glass, Accent, UiScale, LabsFocusedSearch, Widgets, AppIcon, SummonHotkey, CmdTabSwitcher, Hyperkey, ClipboardHistory, ClipHotkey, ClipEnterAction, LinkPreviews, ClipRetention, ClipMaxItems, ClipMaxBytes, ClipIgnoredApps, ClipIgnoredPatterns, ClipIgnoreSecrets, ExtensionsFolder, AiCommandsModel, OpenCodeUrl, OpenCodePassword, OpenCodeCliHint, Accessibility, Camera, Calendar, Contacts, AutoUpdates, CheckUpdates, SendFeedback, LabsExpandMotion, GlassKnobs, LabsGifMode }
 
-priv const SETTING_ROW_COUNT: u64 = 50
+priv const SETTING_ROW_COUNT: u64 = 51
 
 pub struct SettingMeta {
     pub row: SettingRow
@@ -45,6 +45,7 @@ pub fn SettingRow.meta(r: SettingRow) -> SettingMeta {
         .ImportLauncher => SettingMeta { row: SettingRow.ImportLauncher, support: PlatformSupport.MacOnly, slug: "import_launcher", title: "Import from Raycast or Alfred", symbol: "square.and.arrow.down", section: SettingsSection.General, keywords: "import migrate raycast alfred snippets quicklinks json alfredsnippets general", linux_keywords: "", cycles: false }
         .SummonHotkey => SettingMeta { row: SettingRow.SummonHotkey, support: PlatformSupport.MacAndWindows, slug: "summon_hotkey", title: "Summon Hotkey", symbol: "command.square", section: SettingsSection.Hotkeys, keywords: "shortcut keybind spotlight cmd command option alt ctrl control space custom record toggle hotkeys", linux_keywords: "", cycles: false }
         .ClipboardHistory => SettingMeta { row: SettingRow.ClipboardHistory, support: PlatformSupport.All, slug: "clipboard_history", title: "Clipboard History", symbol: "doc.on.clipboard", section: SettingsSection.Clipboard, keywords: "clipboard record recording pause paste history", linux_keywords: "", cycles: false }
+        .ClipHotkey => SettingMeta { row: SettingRow.ClipHotkey, support: PlatformSupport.All, slug: "clip_hotkey", title: "Clipboard Hotkey", symbol: "keyboard", section: SettingsSection.Clipboard, keywords: "clipboard hotkey shortcut keybind global open summon record keybind", linux_keywords: "", cycles: false }
         .ClipRetention => SettingMeta { row: SettingRow.ClipRetention, support: PlatformSupport.All, slug: "clip_retention", title: "Retention", symbol: "clock.arrow.circlepath", section: SettingsSection.Clipboard, keywords: "clipboard keep clips for retention expiry expire prune age days history", linux_keywords: "", cycles: true }
         .ClipMaxItems => SettingMeta { row: SettingRow.ClipMaxItems, support: PlatformSupport.All, slug: "clip_max_items", title: "History Size", symbol: "tray.full", section: SettingsSection.Clipboard, keywords: "clipboard limit cap size items history", linux_keywords: "", cycles: true }
         .ClipMaxBytes => SettingMeta { row: SettingRow.ClipMaxBytes, support: PlatformSupport.All, slug: "clip_max_bytes", title: "Storage Limit", symbol: "internaldrive", section: SettingsSection.Clipboard, keywords: "clipboard storage limit cap disk space bytes mb gb images unlimited history", linux_keywords: "", cycles: true }
@@ -84,13 +85,13 @@ pub fn SettingRow.from_ix(i: u64) -> SettingRow {
         12 => .LabsInlineGhost, 13 => .Applications, 14 => .Aliases, 15 => .FallbackCommands
         16 => .Appearance, 17 => .Glass, 18 => .Accent, 19 => .UiScale
         20 => .LabsFocusedSearch, 21 => .Widgets, 22 => .AppIcon, 23 => .SummonHotkey
-        24 => .CmdTabSwitcher, 25 => .Hyperkey, 26 => .ClipboardHistory, 27 => .ClipEnterAction
-        28 => .LinkPreviews, 29 => .ClipRetention, 30 => .ClipMaxItems, 31 => .ClipMaxBytes
-        32 => .ClipIgnoredApps, 33 => .ClipIgnoredPatterns, 34 => .ClipIgnoreSecrets, 35 => .ExtensionsFolder
-        36 => .AiCommandsModel, 37 => .OpenCodeUrl, 38 => .OpenCodePassword, 39 => .OpenCodeCliHint
-        40 => .Accessibility, 41 => .Camera, 42 => .Calendar, 43 => .Contacts
-        44 => .AutoUpdates, 45 => .CheckUpdates, 46 => .SendFeedback, 47 => .LabsExpandMotion
-        48 => .GlassKnobs, _ => .LabsGifMode
+        24 => .CmdTabSwitcher, 25 => .Hyperkey, 26 => .ClipboardHistory, 27 => .ClipHotkey
+        28 => .ClipEnterAction, 29 => .LinkPreviews, 30 => .ClipRetention, 31 => .ClipMaxItems
+        32 => .ClipMaxBytes, 33 => .ClipIgnoredApps, 34 => .ClipIgnoredPatterns, 35 => .ClipIgnoreSecrets
+        36 => .ExtensionsFolder, 37 => .AiCommandsModel, 38 => .OpenCodeUrl, 39 => .OpenCodePassword
+        40 => .OpenCodeCliHint, 41 => .Accessibility, 42 => .Camera, 43 => .Calendar
+        44 => .Contacts, 45 => .AutoUpdates, 46 => .CheckUpdates, 47 => .SendFeedback
+        48 => .LabsExpandMotion, 49 => .GlassKnobs, _ => .LabsGifMode
     }
 }
 
@@ -316,6 +317,8 @@ pub struct SettingsSnapshot {
     pub fallbacks_label: str = "Google, GitHub"
     pub snippets_auto_expand: bool = true
     pub clip_recording: bool
+    pub clip_hotkey: str = "Not set"
+    pub clip_hotkey_conflict: str = ""
     pub clip_retention: str = "3 Months"
     pub clip_max_items: str = "2,000"
     pub clip_max_bytes: str = "512 MB"
@@ -404,6 +407,8 @@ priv fn settings_snapshot(st: LauncherState) -> SettingsSnapshot {
         fallbacks_label: fallback_summary(app_fallback_items(st)),
         snippets_auto_expand: snippet_auto_expand_enabled(st.platform, st.overrides),
         clip_recording: st.clipboard.recording,
+        clip_hotkey: setting_action_hotkey_summary(st, SettingRow.ClipHotkey).0,
+        clip_hotkey_conflict: setting_action_hotkey_summary(st, SettingRow.ClipHotkey).1,
         clip_retention: st.overrides.clip_retention.label(),
         clip_max_items: st.overrides.clip_max_items.label(),
         clip_max_bytes: st.overrides.clip_max_bytes.label(),
@@ -680,6 +685,7 @@ priv fn app_settings_activate(mut st: LauncherState, mut vs: LauncherViewState, 
         SettingRow.Widgets => app_enter_mode_from_settings(mut st, mut vs, host, ViewMode.Widgets, SettingRow.Widgets)
         SettingRow.GlassKnobs => if st.platform.is_windows() { app_settings_step_backdrop(mut st, host, true, now_ns) } else { st.panel.knobs_open = host_toggle_knobs(host, 2); st.dirty = true }
         SettingRow.SummonHotkey => app_open_summon_hotkey_recorder(mut st, host)
+        SettingRow.ClipHotkey => app_open_setting_action_hotkey_recorder(mut st, host, SettingRow.ClipHotkey)
         SettingRow.CmdTabSwitcher => app_toggle_cmd_tab_switcher(mut st, host, now_ns)
         SettingRow.Hyperkey => app_open_hyperkey_page(mut st)
         SettingRow.Applications => app_open_apps_page(mut st)

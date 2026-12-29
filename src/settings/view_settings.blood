@@ -198,6 +198,7 @@ priv fn view_emit_settings_row(mut vs: LauncherViewState, s: SettingsSnapshot, r
         SettingRow.MeetingNotifications => view_emit_widget_switch(mut vs, cy, s.meeting_notifications, clip)
         SettingRow.SnippetsAutoExpand => view_emit_widget_switch(mut vs, cy, s.snippets_auto_expand, clip)
         SettingRow.ClipboardHistory => view_emit_widget_switch(mut vs, cy, s.clip_recording, clip)
+        SettingRow.ClipHotkey => view_emit_settings_hotkey_value(mut vs, cy, s.clip_hotkey, s.clip_hotkey_conflict, is_sel, clip)
         SettingRow.ClipRetention => view_emit_settings_value(mut vs, cy, s.clip_retention, is_sel, clip)
         SettingRow.ClipMaxItems => view_emit_settings_value(mut vs, cy, s.clip_max_items, is_sel, clip)
         SettingRow.ClipMaxBytes => view_emit_settings_value(mut vs, cy, s.clip_max_bytes, is_sel, clip)
@@ -259,7 +260,7 @@ priv fn settings_enter_label(row: SettingRow) -> str {
         SettingRow.DefaultCurrency => "Choose"
         SettingRow.OpenCodeCliHint => "Copy"
         SettingRow.AiCommandsModel => "Edit"
-        SettingRow.SummonHotkey => "Change"
+        SettingRow.SummonHotkey | SettingRow.ClipHotkey => "Change"
         SettingRow.CmdTabSwitcher | SettingRow.LoginItem | SettingRow.DockIcon | SettingRow.MenuBarIcon | SettingRow.MeetingNotifications | SettingRow.SnippetsAutoExpand | SettingRow.ClipboardHistory | SettingRow.ClipIgnoreSecrets | SettingRow.LinkPreviews | SettingRow.ClipInSearch | SettingRow.FilesInSearch | SettingRow.ScreenShare | SettingRow.GlassKnobs | SettingRow.AutoUpdates | SettingRow.LabsHideRowTypes | SettingRow.LabsInlineGhost | SettingRow.LabsGifMode => "Toggle"
         SettingRow.CheckUpdates => "Check"
         SettingRow.ExtensionsFolder | SettingRow.AppIcon | SettingRow.ImportLauncher | SettingRow.SendFeedback | SettingRow.Widgets | SettingRow.Accessibility | SettingRow.Camera | SettingRow.Calendar | SettingRow.Contacts => "Open"
@@ -326,7 +327,7 @@ priv fn render_settings_view(
             }
         } else { settings_enter_label(sel_row) }
         hints.push(FooterHint { label: enter, keys: ["↵"], primary: true })
-        if sel_row is SettingRow.SummonHotkey { hints.push(footer_actions_hint_for(s.platform)) }
+        if sel_row is SettingRow.SummonHotkey || setting_action_hotkey_spec(sel_row) is .Some { hints.push(footer_actions_hint_for(s.platform)) }
     } else if selected < ext_end {
         hints.push(FooterHint { label: if s.ext_rows[selected - fixed].on { "Turn Off" } else { "Turn On" }, keys: ["↵"], primary: true })
     } else if selected < cnt {

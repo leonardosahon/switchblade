@@ -280,6 +280,7 @@ pub fn OverrideStore.decode_tsv(raw: str) -> OverrideStore {
         }
     }
     if o.app_icon_blood && !has_edition { o.app_icon = DEFAULT_APP_ICON }
+    let _ = OverrideStore.migrate_action_hotkeys(mut o)
     if !o.ignored_apps_custom {
         OverrideStore.seed_default_clip_ignore(mut o)
     }

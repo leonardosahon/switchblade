@@ -67,6 +67,9 @@ priv fn selected_bindings(st: LauncherState) -> ItemBindings {
         if b.alias != items[sel].alias { return ItemBindings {} }
         return b
     }
+    if st.panel.settings.page is SettingsPage.None && settings_selected_row(st) is .Some(row) && setting_action_hotkey_key(row) is .Some(key) {
+        return item_bindings(st.overrides, key)
+    }
     item_bindings(st.overrides, settings_hotkey_selection(st))
 }
 

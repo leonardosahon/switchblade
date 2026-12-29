@@ -2,6 +2,54 @@
 /// ⌘K popover's recorder to change one, removing one, its ⌘K actions, and the demo proofs.
 namespace switchblade
 
+/// The dedicated action a Settings row owns a shared hotkey for, or None for every other row.
+/// Action settings tabs call this mapping so their hotkey row edits the same command key as
+/// Settings › Hotkeys and Root search.
+priv fn setting_action_hotkey_spec(row: SettingRow) -> Option<ActionKeymapSpec> {
+    match row {
+        SettingRow.ClipHotkey => action_keymap_spec_for_id("clipboard"),
+        _ => Option<ActionKeymapSpec>.None,
+    }
+}
+
+/// The canonical override key a Settings row edits, or None when it is not an action hotkey row.
+priv fn setting_action_hotkey_key(row: SettingRow) -> Option<str> {
+    let spec = setting_action_hotkey_spec(row) ?? return Option<str>.None
+    .Some(action_keymap_key(spec.id))
+}
+
+/// Open the recorder for the shared hotkey an action settings row owns.
+priv fn app_open_setting_action_hotkey_recorder(mut st: LauncherState, host: HostHandle, row: SettingRow) needs { AppServices, std.sys.Clock } {
+    let key = setting_action_hotkey_key(row) ?? return ()
+    let (title, _, _) = hotkey_row_label(st, key)
+    app_open_hotkey_recorder(mut st, host, key, title)
+}
+
+/// What else answers to `key`'s chord, by title, or "" when nothing does.
+priv fn action_hotkey_conflict(st: LauncherState, key: str) -> str {
+    let hks = st.overrides.hotkeys
+    let titles: Vec<str> = []
+    let found: Option<u64> = Option<u64>.None
+    for i: u64 in 0..hks.len() {
+        let (title, _, _) = hotkey_row_label(st, hks[i].key)
+        titles.push(title)
+        if hks[i].key == key { found = .Some(i) }
+    }
+    let i = found ?? return ""
+    let summon = if st.platform.is_linux() || !st.panel.active_hotkey_registered { UserHotkey { key: "", mac_keycode: 65535, mods: 0, label: "" } } else { summon_user_hotkey(st.panel.active_summon_hotkey) }
+    hotkey_conflict_label(hks, titles, i, summon)
+}
+
+/// The value and conflict note Settings shows for an action hotkey row.
+priv fn setting_action_hotkey_summary(st: LauncherState, row: SettingRow) -> (str, str) {
+    let key = setting_action_hotkey_key(row) ?? return ("Not set", "")
+    let label = match OverrideStore.get_hotkey(st.overrides, key) {
+        .Some(hk) => app_hotkey_label(st, hk.label)
+        .None => "Not set"
+    }
+    (label, action_hotkey_conflict(st, key))
+}
+
 /// How custom hotkey `key` reads and looks: its title, then its bundle path (apps, extensions) or SF Symbol.
 priv fn hotkey_row_label(st: LauncherState, key: str) -> (str, str, str) {
     if is_action_keymap_key(key) {
@@ -109,7 +157,7 @@ priv fn settings_restore_hotkey_selection(mut st: LauncherState, key: str) {
     let fixed = settings_state_rows(st).len() + settings_ext_rows(st).len()
     let bound = hotkey_bound_count(rows)
     let found = for i: u64 in 0..rows.len() {
-        if rows[i].key == key {
+        if rows[i].key == key && !rows[i].unbound {
             st.selected = fixed + i
             break true
         }
@@ -158,6 +206,12 @@ priv fn app_settings_hotkeys_key(mut st: LauncherState, mut vs: LauncherViewStat
         app_set_summon_hotkey(mut st, host, SummonHotkey.Auto, now_ns)
         return true
     }
+    if settings_selected_row(st) is .Some(row) && setting_action_hotkey_key(row) is .Some(action_key) {
+        if OverrideStore.get_hotkey(st.overrides, action_key) is .None { return false }
+        let (title, _, _) = hotkey_row_label(st, action_key)
+        app_clear_hotkey(mut st, mut vs, host, action_key, title, now_ns)
+        return true
+    }
     if settings_selected_hotkey(st) is .None { return false }
     let row = settings_selected_hotkey(st) ?? return false
     if row.unbound { return false }
@@ -176,6 +230,9 @@ priv fn app_settings_hotkey_click(mut st: LauncherState, mut vs: LauncherViewSta
 priv fn build_settings_actions(st: LauncherState) -> Vec<RowAction> {
     if !settings_has_page(st) && !st.platform.is_linux() && settings_selected_row(st) is .Some(SettingRow.SummonHotkey) {
         return build_summon_hotkey_actions(st)
+    }
+    if !settings_has_page(st) && settings_selected_row(st) is .Some(row) && setting_action_hotkey_key(row) is .Some(key) {
+        return build_hotkey_actions(OverrideStore.get_hotkey(st.overrides, key))
     }
     if !settings_has_page(st) && settings_selected_hotkey(st) is .Some(row) && row.unbound {
         return [act_make_kw(RowActionKind.ConfigureHotkey, ActionSpec { title: "Set Hotkey", symbol: "keyboard", shortcut: "↵", keywords: "set configure record hotkey keybind bind key keyboard shortcut action" })]

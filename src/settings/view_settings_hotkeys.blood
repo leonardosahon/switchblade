@@ -34,8 +34,8 @@ priv fn hotkeys_tab_note(rows: Vec<HotkeyListRow>, summon_conflict: str, mod_k: 
     }
 }
 
-/// The Summon Hotkey row's value: the chord it holds, and the custom hotkey that also holds it.
-priv fn view_emit_summon_hotkey_value(mut vs: LauncherViewState, cy: f32, lbl: str, conflict: str, is_sel: bool, clip: ui.Rect) needs { TextMeasure } {
+/// A hotkey setting row's value: the chord it holds, and the hotkey that also holds it.
+priv fn view_emit_settings_hotkey_value(mut vs: LauncherViewState, cy: f32, lbl: str, conflict: str, is_sel: bool, clip: ui.Rect) needs { TextMeasure } {
     let right = PANEL_W - SPINE_X
     let state = if is_sel { State.Selected } else { State.Rest }
     let lbl_w = std.num.min(view_text_w(lbl, TYPE_LABEL, 0) + 4.0, 300.0)
@@ -43,6 +43,11 @@ priv fn view_emit_summon_hotkey_value(mut vs: LauncherViewState, cy: f32, lbl: s
     if conflict.len() > 0 {
         view_emit_hotkey_conflict(mut vs, right - lbl_w - HOTKEY_ROW_GAP * 2.0, cy, hotkey_conflict_note(conflict), clip)
     }
+}
+
+/// The Summon Hotkey row's value: the chord it holds, and the custom hotkey that also holds it.
+priv fn view_emit_summon_hotkey_value(mut vs: LauncherViewState, cy: f32, lbl: str, conflict: str, is_sel: bool, clip: ui.Rect) needs { TextMeasure } {
+    view_emit_settings_hotkey_value(mut vs, cy, lbl, conflict, is_sel, clip)
 }
 
 /// A conflict note in the warning ink, its triangle first, ending at `right`.

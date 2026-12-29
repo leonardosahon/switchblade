@@ -30,6 +30,7 @@ priv fn ui_setting_row_state(snap: SettingsSnapshot, row: SettingRow) -> (UiRole
         SettingRow.MeetingNotifications => (UiRole.Switch, "", Option<bool>.Some(snap.meeting_notifications)),
         SettingRow.SnippetsAutoExpand => (UiRole.Switch, "", Option<bool>.Some(snap.snippets_auto_expand)),
         SettingRow.ClipboardHistory => (UiRole.Switch, "", Option<bool>.Some(snap.clip_recording)),
+        SettingRow.ClipHotkey => (UiRole.Row, snap.clip_hotkey.clone(), Option<bool>.None),
         SettingRow.ClipRetention => (UiRole.Row, snap.clip_retention.clone(), Option<bool>.None),
         SettingRow.ClipMaxItems => (UiRole.Row, snap.clip_max_items.clone(), Option<bool>.None),
         SettingRow.ClipMaxBytes => (UiRole.Row, snap.clip_max_bytes.clone(), Option<bool>.None),

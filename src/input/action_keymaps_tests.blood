@@ -9,13 +9,14 @@ priv fn action_keymap_supported(specs: Vec<ActionKeymapSpec>, id: str) -> bool {
 
 test "dedicated action keymaps resolve to stable action keys and built-in commands" {
     assert ACTION_KEYMAP_PREFIX == "action:"
-    assert action_keymap_key("clipboard") == "action:clipboard"
+    assert action_keymap_key("clipboard") == "cmd:clipboard"
     let spec = action_keymap_spec_for_key("action:clipboard") ?? return
     assert spec.id == "clipboard" && spec.action is SystemAction.OpenClipboard
     assert action_keymap_cmd_slug(spec) == "cmd:clipboard"
+    assert action_keymap_spec_for_key("cmd:clipboard") is .Some(ActionKeymapSpec { id: "clipboard", .. })
     assert is_action_keymap_key("action:emoji") && !is_action_keymap_key("cmd:emoji")
-    assert action_keymap_spec_for_key("cmd:clipboard") is .None
     assert action_keymap_spec_for_key("action:not_a_real_module") is .None
+    assert action_keymap_spec_for_key("cmd:not_a_real_module") is .None
     // Every registry key is unique and its command exists in each platform's catalog.
     for platform in [Platform.MacOS, Platform.Windows, Platform.Linux] {
         let cmds = builtin_commands_for(platform)
@@ -35,21 +36,30 @@ test "dedicated action keymaps follow platform support and have no default bindi
     assert action_keymap_supported(mac, "storage") && action_keymap_supported(mac, "clipboard") && action_keymap_supported(mac, "windows")
     assert !action_keymap_supported(win, "storage") && action_keymap_supported(win, "clipboard") && action_keymap_supported(win, "windows")
     assert !action_keymap_supported(linux, "storage") && !action_keymap_supported(linux, "windows") && action_keymap_supported(linux, "clipboard") && action_keymap_supported(linux, "emoji")
-    // A fresh store binds no dedicated action; demo binds only cmd:clipboard, never an action key.
+    // A fresh store binds no dedicated action; demo's clipboard binding uses its command key.
     let fresh = OverrideStore.new()
     for s in action_keymap_specs_for(Platform.MacOS) {
         assert OverrideStore.get_hotkey(fresh, action_keymap_key(s.id)) is .None
+        assert OverrideStore.get_hotkey(fresh, "action:${s.id}") is .None
     }
     let demo = OverrideStore.demo()
+    assert OverrideStore.get_hotkey(demo, "cmd:clipboard") is .Some
     for s in action_keymap_specs_for(Platform.MacOS) {
-        assert OverrideStore.get_hotkey(demo, action_keymap_key(s.id)) is .None
+        assert OverrideStore.get_hotkey(demo, "action:${s.id}") is .None
     }
-    // Overrides round-trip the action key and chord through overrides.tsv.
+    // Overrides round-trip the command key and chord through overrides.tsv.
     let o = OverrideStore.new()
-    OverrideStore.set_hotkey(mut o, "action:clipboard", 9, MOD_HYPER, format_hotkey_key_label(MOD_HYPER, "V"))
+    OverrideStore.set_hotkey(mut o, "cmd:clipboard", 9, MOD_HYPER, format_hotkey_key_label(MOD_HYPER, "V"))
     let back = OverrideStore.decode_tsv(OverrideStore.encode_tsv(o))
-    let hk = OverrideStore.get_hotkey(back, "action:clipboard") ?? return
+    let hk = OverrideStore.get_hotkey(back, "cmd:clipboard") ?? return
     assert hk.mac_keycode == 9 && hk.mods == MOD_HYPER && hk.label == format_hotkey_key_label(MOD_HYPER, "V")
+    // Legacy action: rows migrate to the command key on decode; an existing command binding wins.
+    let legacy = OverrideStore.decode_tsv("H\taction:clipboard\t4\t9\t⌥V\n")
+    assert OverrideStore.get_hotkey(legacy, "action:clipboard") is .None
+    assert OverrideStore.get_hotkey(legacy, "cmd:clipboard") is .Some(UserHotkey { mods: 4, mac_keycode: 9, label: "⌥V", .. })
+    let both = OverrideStore.decode_tsv("H\taction:clipboard\t4\t9\t⌥V\nH\tcmd:clipboard\t3\t9\t⌘⇧V\n")
+    let kept = OverrideStore.get_hotkey(both, "cmd:clipboard") ?? UserHotkey { key: "", mac_keycode: 0, mods: 0, label: "" }
+    assert kept.label == "⌘⇧V" && both.hotkeys.len() == 1
 }
 
 test "a dedicated Clipboard chord summons Clipboard and pressing it again hides it" {
@@ -80,21 +90,21 @@ test "Settings › Hotkeys lists unbound dedicated actions and records their cho
         st.overrides = OverrideStore.new()
         st.panel.settings.tab = SettingsSection.Hotkeys
         let rows = settings_hotkey_rows(st)
-        let action = for r in rows { if r.key == "action:clipboard" { break r.clone() } } else { HotkeyListRow { key: "", title: "", label: "" } }
-        assert action.key == "action:clipboard" && action.unbound && action.kind == "Action" && action.title == "Clipboard" && action.label == ""
+        let action = for r in rows { if r.key == "cmd:clipboard" { break r.clone() } } else { HotkeyListRow { key: "", title: "", label: "" } }
+        assert action.key == "cmd:clipboard" && action.unbound && action.kind == "Action" && action.title == "Clipboard" && action.label == ""
         assert hotkey_bound_count(rows) == 0
         // Selecting the unbound row and pressing Return opens its recorder; Ctrl+Opt+Cmd+V saves.
-        app_settings_select_hotkey(mut st, "action:clipboard")
-        assert settings_selected_hotkey(st) is .Some(HotkeyListRow { key: "action:clipboard", unbound: true, .. })
+        app_settings_select_hotkey(mut st, "cmd:clipboard")
+        assert settings_selected_hotkey(st) is .Some(HotkeyListRow { key: "cmd:clipboard", unbound: true, .. })
         app_handle_key(mut st, mut vs, host, KEY_RETURN, 0, 100)
-        assert st.overlay.actions.recording() && st.overlay.actions.rec.key == "action:clipboard"
+        assert st.overlay.actions.recording() && st.overlay.actions.rec.key == "cmd:clipboard"
         let vk: i32 = 'v'
         app_dispatch_event(mut st, mut vs, host, ui.HostEvent { kind: 7, mods: MOD_HYPER, a: vk, b: 9, t_ns: 110 }, 110)
-        assert OverrideStore.get_hotkey(st.overrides, "action:clipboard") is .Some
-        let saved = OverrideStore.get_hotkey(st.overrides, "action:clipboard") ?? UserHotkey { key: "", mac_keycode: 0, mods: 0, label: "" }
+        assert OverrideStore.get_hotkey(st.overrides, "cmd:clipboard") is .Some
+        let saved = OverrideStore.get_hotkey(st.overrides, "cmd:clipboard") ?? UserHotkey { key: "", mac_keycode: 0, mods: 0, label: "" }
         assert saved.mods == MOD_HYPER && saved.mac_keycode == 9 && saved.label == format_hotkey_key_label(MOD_HYPER, "V")
         let after = settings_hotkey_rows(st)
-        let bound = for r in after { if r.key == "action:clipboard" { break r.clone() } } else { HotkeyListRow { key: "", title: "", label: "" } }
+        let bound = for r in after { if r.key == "cmd:clipboard" { break r.clone() } } else { HotkeyListRow { key: "", title: "", label: "" } }
         assert !bound.unbound && bound.label == "⌃⌥⌘V" && hotkey_bound_count(after) == 1
     }
 }

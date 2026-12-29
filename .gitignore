@@ -5,3 +5,6 @@
 /std/
 libs/switchblade_host/linux/
 .DS_Store
+
+# CodeInOven agent scratch space (context, reports, temp work)
+.cio/

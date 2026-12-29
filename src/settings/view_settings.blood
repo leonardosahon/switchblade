@@ -330,8 +330,12 @@ priv fn render_settings_view(
     } else if selected < ext_end {
         hints.push(FooterHint { label: if s.ext_rows[selected - fixed].on { "Turn Off" } else { "Turn On" }, keys: ["↵"], primary: true })
     } else if selected < cnt {
-        hints.push(FooterHint { label: "Delete Hotkey", keys: ["⌘", "⌫"] })
-        hints.push(FooterHint { label: "Change Hotkey", keys: ["↵"], primary: true })
+        if s.hotkey_rows[selected - ext_end].unbound {
+            hints.push(FooterHint { label: "Set Hotkey", keys: ["↵"], primary: true })
+        } else {
+            hints.push(FooterHint { label: "Delete Hotkey", keys: ["⌘", "⌫"] })
+            hints.push(FooterHint { label: "Change Hotkey", keys: ["↵"], primary: true })
+        }
         hints.push(footer_actions_hint_for(s.platform))
     }
     view_emit_footer(mut vs, FooterLeft { symbol: "gearshape", label: "Settings" }, toast, hints, full_clip)

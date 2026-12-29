@@ -1,0 +1,80 @@
+/// Dedicated submodule keymaps: the openable views a user may bind a global shortcut to without
+/// going through Root search. Bindings reuse `OverrideStore.hotkeys` under stable `action:<id>` keys,
+/// so conflict checks, the recorder and overrides.tsv persistence all stay in one place. Nothing is
+/// bound by default.
+namespace switchblade
+
+/// Prefix every dedicated action key uses in `OverrideStore.hotkeys`.
+pub const ACTION_KEYMAP_PREFIX: str = "action:"
+
+/// One openable submodule action. Add an entry here and Settings › Hotkeys grows a row for it.
+pub struct ActionKeymapSpec {
+    pub id: str
+    pub action: SystemAction
+    pub support: PlatformSupport
+}
+
+/// The dedicated actions, in tab order. Every one opens a first-class view through its built-in
+/// command, so dispatch, toggling and platform gating stay identical to running the command itself.
+priv const ACTION_KEYMAP_SPECS: [ActionKeymapSpec; 25] = [
+    ActionKeymapSpec { id: "clipboard", action: SystemAction.OpenClipboard, support: PlatformSupport.All },
+    ActionKeymapSpec { id: "paste_deck", action: SystemAction.OpenPasteDeck, support: PlatformSupport.All },
+    ActionKeymapSpec { id: "emoji", action: SystemAction.OpenEmoji, support: PlatformSupport.All },
+    ActionKeymapSpec { id: "timers", action: SystemAction.OpenTimers, support: PlatformSupport.All },
+    ActionKeymapSpec { id: "schedule", action: SystemAction.OpenSchedule, support: PlatformSupport.MacAndWindows },
+    ActionKeymapSpec { id: "contacts", action: SystemAction.OpenContacts, support: PlatformSupport.MacAndWindows },
+    ActionKeymapSpec { id: "weather", action: SystemAction.OpenWeather, support: PlatformSupport.All },
+    ActionKeymapSpec { id: "dictionary", action: SystemAction.OpenDictionary, support: PlatformSupport.All },
+    ActionKeymapSpec { id: "translator", action: SystemAction.OpenTranslator, support: PlatformSupport.All },
+    ActionKeymapSpec { id: "calc_history", action: SystemAction.OpenCalcHistory, support: PlatformSupport.All },
+    ActionKeymapSpec { id: "tabs", action: SystemAction.OpenTabs, support: PlatformSupport.MacAndWindows },
+    ActionKeymapSpec { id: "windows", action: SystemAction.OpenWindows, support: PlatformSupport.MacAndWindows },
+    ActionKeymapSpec { id: "menu_items", action: SystemAction.OpenMenuItems, support: PlatformSupport.MacAndWindows },
+    ActionKeymapSpec { id: "storage", action: SystemAction.OpenStorage, support: PlatformSupport.MacOnly },
+    ActionKeymapSpec { id: "snippets", action: SystemAction.OpenSnippets, support: PlatformSupport.All },
+    ActionKeymapSpec { id: "processes", action: SystemAction.OpenProcesses, support: PlatformSupport.All },
+    ActionKeymapSpec { id: "system_monitor", action: SystemAction.OpenSystemMonitor, support: PlatformSupport.All },
+    ActionKeymapSpec { id: "audio", action: SystemAction.OpenAudio, support: PlatformSupport.All },
+    ActionKeymapSpec { id: "bluetooth", action: SystemAction.OpenBluetooth, support: PlatformSupport.MacAndWindows },
+    ActionKeymapSpec { id: "camera", action: SystemAction.OpenCamera, support: PlatformSupport.MacAndWindows },
+    ActionKeymapSpec { id: "chat", action: SystemAction.OpenChat, support: PlatformSupport.All },
+    ActionKeymapSpec { id: "widgets", action: SystemAction.OpenWidgets, support: PlatformSupport.All },
+    ActionKeymapSpec { id: "gif", action: SystemAction.OpenGif, support: PlatformSupport.All },
+    ActionKeymapSpec { id: "quicklinks", action: SystemAction.EditQuicklinks, support: PlatformSupport.All },
+    ActionKeymapSpec { id: "app_icon", action: SystemAction.OpenAppIconStudio, support: PlatformSupport.MacAndWindows },
+]
+
+/// The override key for dedicated action `id`.
+pub fn action_keymap_key(id: str) -> str {
+    "${ACTION_KEYMAP_PREFIX}${id}"
+}
+
+/// The dedicated action whose override key is `key`, or None for any other kind of hotkey.
+pub fn action_keymap_spec_for_key(key: str) -> Option<ActionKeymapSpec> {
+    if !key.starts_with(ACTION_KEYMAP_PREFIX) { return Option<ActionKeymapSpec>.None }
+    let id = key[ACTION_KEYMAP_PREFIX.len()..key.len()]
+    for spec in ACTION_KEYMAP_SPECS {
+        if spec.id == id { return .Some(spec.clone()) }
+    }
+    .None
+}
+
+/// Every dedicated action supported on `platform`.
+pub fn action_keymap_specs_for(platform: Platform) -> Vec<ActionKeymapSpec> {
+    let out: Vec<ActionKeymapSpec> = []
+    for spec in ACTION_KEYMAP_SPECS {
+        if spec.support.supports(platform) { out.push(spec.clone()) }
+    }
+    out
+}
+
+/// The built-in command slug a dedicated action runs; shared with toggle/open dispatch.
+pub fn action_keymap_cmd_slug(spec: ActionKeymapSpec) -> str {
+    cmd_slug(spec.action)
+}
+
+/// True when `key` is a dedicated action override key.
+@budget(max_heap_allocs: 0)
+pub fn is_action_keymap_key(key: str) -> bool {
+    key.starts_with(ACTION_KEYMAP_PREFIX)
+}

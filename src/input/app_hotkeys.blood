@@ -12,6 +12,7 @@ priv fn app_suspend_custom_hotkeys(host: HostHandle) needs { Input } {
 }
 
 priv fn app_hotkey_missing(st: LauncherState, key: str) -> bool {
+    if is_action_keymap_key(key) { return false }
     if key.starts_with("ext:") { return st.catalog.exts.find_id(key) is .None }
     for k in st.catalog.missing_hotkey_apps { if k == key { return true } }
     false
@@ -52,6 +53,10 @@ priv fn app_rescan_catalog(mut st: LauncherState, host: HostHandle) needs { AppS
 
 /// Keep missing and switched-off targets dormant without erasing their bindings.
 priv fn app_hotkey_enabled(st: LauncherState, key: str) -> bool {
+    if is_action_keymap_key(key) {
+        let spec = action_keymap_spec_for_key(key) ?? return false
+        return OverrideStore.ext_allows(st.overrides, action_keymap_cmd_slug(spec))
+    }
     !app_hotkey_missing(st, key) && OverrideStore.ext_allows(st.overrides, key)
 }
 
@@ -132,12 +137,20 @@ priv fn app_run_custom_hotkey(mut st: LauncherState, mut vs: LauncherViewState, 
         } else if audio_is_cmd_slug(key) {
             app_run_audio_device_hotkey(mut st, host, key, now_ns)
         } else {
-            let found = for c in st.catalog.cmds { if c.slug == key { break Option<SystemAction>.Some(c.action) } } else { Option<SystemAction>.None }
+            let dispatch_key = if is_action_keymap_key(key) {
+                match action_keymap_spec_for_key(key) {
+                    .Some(spec) => action_keymap_cmd_slug(spec)
+                    .None => key.clone()
+                }
+            } else {
+                key.clone()
+            }
+            let found = for c in st.catalog.cmds { if c.slug == dispatch_key { break Option<SystemAction>.Some(c.action) } } else { Option<SystemAction>.None }
             if found is .Some(act) {
                 match system_action_view(act) {
                     .Some(view) => {
                         if cmd_requires_confirm(act) && !app_is_confirm_armed(st, act, now_ns) {
-                            app_show_confirm_command(mut st, mut vs, host, act, key, hotkey_item_title(st.catalog.cmds, key), now_ns)
+                            app_show_confirm_command(mut st, mut vs, host, act, dispatch_key, hotkey_item_title(st.catalog.cmds, dispatch_key), now_ns)
                             app_run_system_action(mut st, mut vs, host, act, now_ns)
                         } else if st.visible && st.mode == view && !(view is ViewMode.Root) && !(act is SystemAction.SaveCurrentPage) && !(act is SystemAction.CreateSnippet && !snip_editor_open(st)) && !(act is SystemAction.EditAiModel && !(st.panel.settings.page is SettingsPage.AiModel { .. })) && !(act is SystemAction.OpenPasteDeck && !st.overlay.paste_deck.open) {
                             app_hide(mut st, host)
@@ -157,6 +170,10 @@ priv fn app_run_custom_hotkey(mut st: LauncherState, mut vs: LauncherViewState, 
 
 /// How a bound item reads: a command's title, or an app's name without `.app`, `.exe`, or `.lnk`.
 priv fn hotkey_item_title(cmds: Vec<SystemCmd>, key: str) -> str {
+    if is_action_keymap_key(key) {
+        let spec = action_keymap_spec_for_key(key) ?? return key.clone()
+        return hotkey_item_title(cmds, action_keymap_cmd_slug(spec))
+    }
     if key.starts_with("app:") {
         let low = std.text.lower(key)
         let end = if key.ends_with(".app") || low.ends_with(".exe") || low.ends_with(".lnk") { key.len() - 4 } else if low.ends_with(".desktop") { key.len() - 8 } else { key.len() }
@@ -171,6 +188,10 @@ priv fn hotkey_item_title(cmds: Vec<SystemCmd>, key: str) -> str {
 /// The footer icon for item `key`: the selected Root row's own icon when it is that item, an app's
 /// bundle, or a command's symbol; `keyboard` otherwise.
 priv fn hotkey_item_icon(st: LauncherState, key: str) -> (str, str) {
+    if is_action_keymap_key(key) {
+        let (_, path, symbol) = hotkey_row_label(st, key)
+        return (path, symbol)
+    }
     if key.starts_with("ext:") || audio_is_cmd_slug(key) {
         let (_, path, symbol) = hotkey_row_label(st, key)
         return (path, symbol)

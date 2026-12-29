@@ -23,6 +23,8 @@ pub struct HotkeyListRow {
     pub missing: bool = false
     /// A switched-off extension command, whose chord stays unregistered.
     pub off: bool = false
+    /// A dedicated submodule action with no chord yet.
+    pub unbound: bool = false
 }
 
 pub fn HotkeyListRow.detail(row: HotkeyListRow) -> str {
@@ -82,6 +84,7 @@ priv fn hotkey_kind_label(reg: ExtRegistry, key: str) -> str {
     else if key.starts_with("audio:") { "Audio" }
     else if key.starts_with("bt:") { "Bluetooth" }
     else if key.starts_with("ql:") { "Quicklink" }
+    else if is_action_keymap_key(key) { "Action" }
     else { "Command" }
 }
 
@@ -91,9 +94,26 @@ priv fn hotkey_sort_title(row: HotkeyListRow) -> str {
 }
 
 priv fn hotkey_rows_sorted(rows: Vec<HotkeyListRow>) -> Vec<HotkeyListRow> {
-    let out = rows.clone()
-    out.sort_by(|a: HotkeyListRow, b: HotkeyListRow| -> std.Ordering { std.Ord.cmp(hotkey_sort_title(a), hotkey_sort_title(b)) })
+    let bound: Vec<HotkeyListRow> = []
+    let unbound: Vec<HotkeyListRow> = []
+    for r in rows {
+        if r.unbound { unbound.push(r.clone()) } else { bound.push(r.clone()) }
+    }
+    bound.sort_by(|a: HotkeyListRow, b: HotkeyListRow| -> std.Ordering { std.Ord.cmp(hotkey_sort_title(a), hotkey_sort_title(b)) })
+    unbound.sort_by(|a: HotkeyListRow, b: HotkeyListRow| -> std.Ordering { std.Ord.cmp(hotkey_sort_title(a), hotkey_sort_title(b)) })
+    let out = bound
+    for r in unbound { out.push(r.clone()) }
     out
+}
+
+/// How many rows currently hold a chord.
+@budget(max_heap_allocs: 0)
+priv fn hotkey_bound_count(rows: Vec<HotkeyListRow>) -> u64 {
+    let n: u64 = 0
+    for r in rows {
+        if !r.unbound { n = n + 1 }
+    }
+    n
 }
 
 /// How many rows share their chord with something else.

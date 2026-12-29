@@ -4,6 +4,13 @@ namespace switchblade
 
 /// How custom hotkey `key` reads and looks: its title, then its bundle path (apps, extensions) or SF Symbol.
 priv fn hotkey_row_label(st: LauncherState, key: str) -> (str, str, str) {
+    if is_action_keymap_key(key) {
+        let spec = action_keymap_spec_for_key(key) ?? return (key.clone(), "", "keyboard")
+        let slug = action_keymap_cmd_slug(spec)
+        let title = hotkey_item_title(st.catalog.cmds, slug)
+        let symbol = for c in st.catalog.cmds { if c.slug == slug { break c.symbol.clone() } } else { "keyboard" }
+        return (title, "", if symbol.len() > 0 { symbol } else { "keyboard" })
+    }
     if key.starts_with("app:") {
         if app_hotkey_missing(st, key) { return (hotkey_item_title(st.catalog.cmds, key), "", "app.dashed") }
         for a in st.catalog.cat.apps {
@@ -44,6 +51,12 @@ priv fn hotkey_list_rows(st: LauncherState) -> Vec<HotkeyListRow> {
     let summon = if st.platform.is_linux() || !st.panel.active_hotkey_registered { UserHotkey { key: "", mac_keycode: 65535, mods: 0, label: "" } } else { summon_user_hotkey(st.panel.active_summon_hotkey) }
     for i: u64 in 0..out.len() {
         out[i].conflict = hotkey_conflict_label(st.overrides.hotkeys, titles, i, summon)
+    }
+    for spec in action_keymap_specs_for(st.platform) {
+        let key = action_keymap_key(spec.id)
+        if OverrideStore.get_hotkey(st.overrides, key) is .Some { continue }
+        let (title, icon_path, symbol) = hotkey_row_label(st, key)
+        out.push(HotkeyListRow { key, title, label: "", kind: "Action", icon_path, symbol, unbound: true })
     }
     hotkey_rows_sorted(out)
 }
@@ -94,8 +107,19 @@ priv fn settings_restore_hotkey_selection(mut st: LauncherState, key: str) {
     if key.len() == 0 { return () }
     let rows = settings_hotkey_rows(st)
     let fixed = settings_state_rows(st).len() + settings_ext_rows(st).len()
-    for i: u64 in 0..rows.len() {
-        if rows[i].key == key { st.selected = fixed + i; break }
+    let bound = hotkey_bound_count(rows)
+    let found = for i: u64 in 0..rows.len() {
+        if rows[i].key == key {
+            st.selected = fixed + i
+            break true
+        }
+    } else {
+        false
+    }
+    // A removed bound row leaves the selection on its successor, or on the last bound row
+    // (or the fixed row before the list) when it was the last one.
+    if !found && st.selected >= fixed && st.selected >= fixed + bound {
+        st.selected = if bound == 0 { if fixed > 0 { fixed - 1 } else { 0 } } else { fixed + bound - 1 }
     }
     let lv = settings_list_viewport(fixed + rows.len())
     st.selected = if lv.count == 0 { 0 } else { std.num.min(st.selected, lv.count - 1) }
@@ -122,6 +146,7 @@ priv fn app_settings_hotkey_activate(mut st: LauncherState, host: HostHandle) ->
 /// Remove the selected custom hotkey and keep the selection inside the rows that are left.
 priv fn app_settings_hotkey_remove(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, now_ns: u64) needs { AppServices, std.sys.Fs, std.sys.Clock } {
     let row = settings_selected_hotkey(st) ?? return ()
+    if row.unbound { return () }
     app_clear_hotkey(mut st, mut vs, host, row.key, row.title, now_ns)
 }
 
@@ -134,13 +159,16 @@ priv fn app_settings_hotkeys_key(mut st: LauncherState, mut vs: LauncherViewStat
         return true
     }
     if settings_selected_hotkey(st) is .None { return false }
+    let row = settings_selected_hotkey(st) ?? return false
+    if row.unbound { return false }
     app_settings_hotkey_remove(mut st, mut vs, host, now_ns)
     true
 }
 
 /// A click on a custom hotkey row's remove mark removes it; false for anywhere else.
 priv fn app_settings_hotkey_click(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, ry: f32, px: f32, py: f32, now_ns: u64) -> bool needs { AppServices, std.sys.Fs, std.sys.Clock } {
-    if settings_selected_hotkey(st) is .None || !hit_test_rect(hotkey_row_remove_rect(ry), 0.0, px, py) { return false }
+    let row = settings_selected_hotkey(st) ?? return false
+    if row.unbound || !hit_test_rect(hotkey_row_remove_rect(ry), 0.0, px, py) { return false }
     app_settings_hotkey_remove(mut st, mut vs, host, now_ns)
     true
 }
@@ -148,6 +176,9 @@ priv fn app_settings_hotkey_click(mut st: LauncherState, mut vs: LauncherViewSta
 priv fn build_settings_actions(st: LauncherState) -> Vec<RowAction> {
     if !settings_has_page(st) && !st.platform.is_linux() && settings_selected_row(st) is .Some(SettingRow.SummonHotkey) {
         return build_summon_hotkey_actions(st)
+    }
+    if !settings_has_page(st) && settings_selected_hotkey(st) is .Some(row) && row.unbound {
+        return [act_make_kw(RowActionKind.ConfigureHotkey, ActionSpec { title: "Set Hotkey", symbol: "keyboard", shortcut: "↵", keywords: "set configure record hotkey keybind bind key keyboard shortcut action" })]
     }
     let out: Vec<RowAction> = []
     push_list_bindings(mut out, st, selected_bindings(st))

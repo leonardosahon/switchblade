@@ -321,7 +321,7 @@ test "Settings Hotkeys labels audio devices and non-macOS platforms reject switc
                 UserHotkey { key: gone_slug.clone(), mac_keycode: 46, mods: MOD_CMD | MOD_ALT, label: "⌥⌘M" },
             ]
             let rows = hotkey_list_rows(st)
-            assert rows.len() == 2
+            assert hotkey_bound_count(rows) == 2 && rows.len() == 2 + action_keymap_specs_for(st.platform).len()
             assert rows[0].key == gone_slug && rows[0].title == "Input: Studio Display Microphone 2" && rows[0].kind == "Audio" && rows[0].symbol == "mic.fill" && !rows[0].missing && !rows[0].off
             assert rows[1].key == ap_slug && rows[1].title == "Output: AirPods Pro" && rows[1].kind == "Audio" && rows[1].symbol == "airpodspro" && !rows[1].missing && !rows[1].off
 

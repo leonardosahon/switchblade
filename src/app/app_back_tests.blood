@@ -216,7 +216,7 @@ test "Esc cancel order, drafts, empty Backspace safety, and specialized returns 
             st.selected = settings_state_rows(st).len() + settings_ext_rows(st).len()
             assert settings_selected_hotkey(st) is .Some
             app_handle_key(mut st, mut vs, host, KEY_BACKSPACE, 0, 355)
-            assert st.mode is ViewMode.Settings && settings_hotkey_rows(st).len() == 1
+            assert st.mode is ViewMode.Settings && hotkey_bound_count(settings_hotkey_rows(st)) == 1
             app_enter_mode_from_settings(mut st, mut vs, host, ViewMode.Widgets, SettingRow.Widgets)
             assert st.mode is ViewMode.Widgets
             app_handle_key(mut st, mut vs, host, KEY_BACKSPACE, 0, 360)

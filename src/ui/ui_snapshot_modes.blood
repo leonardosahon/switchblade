@@ -443,8 +443,10 @@ priv fn ui_emit_mode_elements(
                 let href = if redact_h { "hotkey:$j" } else { "hotkey:${hr.key}" }
                 let htitle = if redact_h { REDACTED_CLIP } else { hr.title.clone() }
                 let sub = if hr.conflict.len() == 0 { hr.detail() } else if hr.off { "${hr.detail()} · ${hotkey_conflict_note(hr.conflict)}" } else { hotkey_conflict_note(hr.conflict) }
-                els.push(UiElement.list_row(i, htitle, rect, crisp_vp, i == st.selected, vs.hover_row, ref_id: href.clone(), uri_key: if redact_h { "" } else { hr.key.clone() }, subtitle: sub, value: hr.label.clone()))
-                els.push(UiElement { ref_id: "hotkey:remove:$j", parent_ref: href, role: UiRole.Button, label: if redact_h { "Remove" } else { "Remove ${hr.title}" }, shortcut: "⌘⌫", rect: hotkey_row_remove_rect(lv.row_y(st.scroll_y, i)) })
+                els.push(UiElement.list_row(i, htitle, rect, crisp_vp, i == st.selected, vs.hover_row, ref_id: href.clone(), uri_key: if redact_h { "" } else { hr.key.clone() }, subtitle: sub, value: if hr.unbound { "" } else { hr.label.clone() }))
+                if !hr.unbound {
+                    els.push(UiElement { ref_id: "hotkey:remove:$j", parent_ref: href, role: UiRole.Button, label: if redact_h { "Remove" } else { "Remove ${hr.title}" }, shortcut: "⌘⌫", rect: hotkey_row_remove_rect(lv.row_y(st.scroll_y, i)) })
+                }
             }
         }
         ViewMode.Emoji => ui_emit_emoji(st, vs, mod_p, crisp_vp, mut els)
